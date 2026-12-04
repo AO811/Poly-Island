@@ -2,41 +2,121 @@ import * as THREE from 'three';
 import { ImprovedNoise } from 'three/examples/jsm/math/ImprovedNoise.js';
 import { rand, setSeed } from './rng.js';
 
-// Terrain shape, colours and the height function everything else samples.
+// The shape of the world: a main island at the centre, a smaller far isle out to sea,
+// and sandbars that only show at low tide. heightAt() is what everything else samples.
 
-export const ISLAND_RADIUS = 60;
-export const TERRAIN_SIZE = 170; // the terrain mesh spans ±85 on X and Z
-export const SEABED_Y = -3.55; // where the terrain flattens out to, offshore
+export const ISLAND_RADIUS = 60; // the main island
+export const SEA_FLOOR = -3.5; // terrain height away from all land
+export const SEABED_Y = -3.55; // the flat seabed plane, just under SEA_FLOOR
+export const WORLD_RADIUS = 280; // how far the boat may sail from the centre
 
 const noise = new ImprovedNoise();
-let offset = 0; // where in the (fixed) noise field this island is sampled from
+let islands = [];
+let sandbars = [];
 
-// Start a new island. Call before building anything else for it.
-export function useSeed(seed) {
-  setSeed(seed);
-  offset = rand() * 1000;
-}
+export const getIslands = () => islands;
+export const getSandbars = () => sandbars;
 
 export const smoothstep = (a, b, x) => {
   const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
 
-export function heightAt(x, z) {
-  const d = Math.hypot(x, z) / ISLAND_RADIUS;
-  let n = 0, amp = 1, freq = 0.035;
+// Height of one island at (x, z), or SEA_FLOOR outside it.
+function islandHeight(isl, x, z) {
+  const lx = x - isl.x,
+    lz = z - isl.z;
+  const d = Math.hypot(lx, lz) / isl.r;
+  if (d >= 1) return SEA_FLOOR;
+  let n = 0,
+    amp = 1,
+    freq = isl.freq;
   for (let i = 0; i < 4; i++) {
-    n += noise.noise(x * freq + offset, z * freq + offset, offset * 0.5) * amp;
+    n += noise.noise(lx * freq + isl.off, lz * freq + isl.off, isl.off * 0.5) * amp;
     amp *= 0.5;
     freq *= 2;
   }
   const falloff = 1 - smoothstep(0.25, 1.0, d);
-  return (n * 0.5 + 0.5) * 16 * falloff + falloff * 5 - 3.5;
+  return (n * 0.5 + 0.5) * isl.peak * falloff + falloff * isl.base + SEA_FLOOR;
+}
+
+// A long, low ridge of sand: an ellipse with a flat-ish top just below mean sea level.
+function sandbarHeight(b, x, z) {
+  const dx = x - b.x,
+    dz = z - b.z;
+  const u = dx * b.cos + dz * b.sin;
+  const v = -dx * b.sin + dz * b.cos;
+  const e = (u / b.halfLen) ** 2 + (v / b.halfWidth) ** 2;
+  if (e >= 1) return SEA_FLOOR;
+  return SEA_FLOOR + (b.peak - SEA_FLOOR) * smoothstep(0, 0.6, 1 - e);
+}
+
+export function heightAt(x, z) {
+  let h = SEA_FLOOR;
+  for (const isl of islands) h = Math.max(h, islandHeight(isl, x, z));
+  for (const b of sandbars) h = Math.max(h, sandbarHeight(b, x, z));
+  return h;
 }
 
 export function slopeAt(x, z) {
   const e = 0.8;
   return Math.hypot(heightAt(x + e, z) - heightAt(x - e, z), heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
+}
+
+// Start a new world. Call before building anything else for it: everything is drawn
+// from the seeded generator in a fixed order, so a seed always gives the same world.
+export function useSeed(seed) {
+  setSeed(seed);
+  islands = [
+    {
+      name: 'Poly Island',
+      x: 0,
+      z: 0,
+      r: ISLAND_RADIUS,
+      size: 170,
+      freq: 0.035,
+      off: rand() * 1000,
+      peak: 16,
+      base: 5,
+    },
+  ];
+
+  // The far isle: low, sandy and palm-covered, a proper sail away.
+  const a = rand() * Math.PI * 2;
+  const dist = 175 + rand() * 20;
+  islands.push({
+    name: 'Far Isle',
+    x: Math.cos(a) * dist,
+    z: Math.sin(a) * dist,
+    r: 34,
+    size: 90,
+    freq: 0.06,
+    off: rand() * 1000,
+    peak: 7,
+    base: 4.2,
+  });
+
+  // Sandbars just off the main island's coast, roughly parallel to the shore.
+  sandbars = [];
+  for (let k = 0; k < 24 && sandbars.length < 2; k++) {
+    const ang = rand() * Math.PI * 2;
+    const r = 64 + rand() * 6;
+    const x = Math.cos(ang) * r,
+      z = Math.sin(ang) * r;
+    const along = ang + Math.PI / 2 + (rand() - 0.5) * 0.5;
+    const bar = {
+      x,
+      z,
+      cos: Math.cos(along),
+      sin: Math.sin(along),
+      halfLen: 7 + rand() * 3,
+      halfWidth: 2 + rand() * 0.8,
+      peak: -0.15,
+    };
+    if (heightAt(x, z) > -2.2) continue; // only where it's otherwise open water
+    if (sandbars.some((s) => Math.hypot(s.x - x, s.z - z) < 30)) continue;
+    sandbars.push(bar);
+  }
 }
 
 export const COLORS = {
@@ -49,8 +129,8 @@ export const COLORS = {
 };
 
 function colorForHeight(h) {
-  if (h < 0) return COLORS.seabed;
-  if (h < 1.2) return COLORS.sand;
+  if (h < -0.8) return COLORS.seabed;
+  if (h < 1.2) return COLORS.sand; // includes the tidal zone and sandbar tops
   if (h < 5) return COLORS.grass;
   if (h < 9.5) return COLORS.forest;
   if (h < 13) return COLORS.rock;
@@ -59,9 +139,12 @@ function colorForHeight(h) {
 
 const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
 
-export function buildTerrain() {
-  let geo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, 90, 90);
+// A flat-shaded terrain mesh covering one island (and any sandbars near it).
+export function buildTerrain(isl) {
+  const segments = Math.round(isl.size / 1.9);
+  let geo = new THREE.PlaneGeometry(isl.size, isl.size, segments, segments);
   geo.rotateX(-Math.PI / 2);
+  geo.translate(isl.x, 0, isl.z);
   geo = geo.toNonIndexed(); // each triangle gets its own vertices -> flat faces
 
   const pos = geo.attributes.position;
@@ -86,17 +169,18 @@ export function buildTerrain() {
   return mesh;
 }
 
-// A small float texture of terrain heights, so shaders can tell how deep the water is.
-export function buildHeightTexture(size = 256) {
-  const data = new Uint16Array(size * size);
-  for (let j = 0; j < size; j++) {
-    for (let i = 0; i < size; i++) {
-      const x = ((i + 0.5) / size - 0.5) * TERRAIN_SIZE;
-      const z = ((j + 0.5) / size - 0.5) * TERRAIN_SIZE;
-      data[j * size + i] = THREE.DataUtils.toHalfFloat(heightAt(x, z));
+// A small float texture of terrain heights over one island's square,
+// so the water shader can tell how deep it is (for foam and shallows).
+export function buildHeightTexture(isl, res = 256) {
+  const data = new Uint16Array(res * res);
+  for (let j = 0; j < res; j++) {
+    for (let i = 0; i < res; i++) {
+      const x = isl.x + ((i + 0.5) / res - 0.5) * isl.size;
+      const z = isl.z + ((j + 0.5) / res - 0.5) * isl.size;
+      data[j * res + i] = THREE.DataUtils.toHalfFloat(heightAt(x, z));
     }
   }
-  const tex = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.HalfFloatType);
+  const tex = new THREE.DataTexture(data, res, res, THREE.RedFormat, THREE.HalfFloatType);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;

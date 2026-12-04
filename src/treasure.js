@@ -1,18 +1,31 @@
 import * as THREE from 'three';
 import { rand } from './rng.js';
-import { heightAt, ISLAND_RADIUS } from './world.js';
+import { heightAt, getIslands, getSandbars } from './world.js';
 import { waveHeight } from './water.js';
 import { makeGlow } from './lantern.js';
 
-// Chests hidden on land (collect on foot) and crates floating at sea (collect by boat).
+// Chests hidden on land (collect on foot), one on a sandbar (reachable on foot only at
+// low tide), and crates floating at sea (collect by boat).
 
-export const LAND_CHESTS = 7;
-export const SEA_CRATES = 5;
+const CHESTS_PER_ISLAND = { 'Poly Island': 6, 'Far Isle': 2 };
+export const SEA_CRATES = 4;
+const HIGH_WATER = 1.0; // chests sit above this, clear of the highest tide
 
 const wood = new THREE.MeshStandardMaterial({ color: 0x7a4a24, flatShading: true });
-const gold = new THREE.MeshStandardMaterial({ color: 0xf5c542, emissive: 0x6b4a00, metalness: 0.6, roughness: 0.35, flatShading: true });
+const gold = new THREE.MeshStandardMaterial({
+  color: 0xf5c542,
+  emissive: 0x6b4a00,
+  metalness: 0.6,
+  roughness: 0.35,
+  flatShading: true,
+});
 const beamMat = new THREE.MeshBasicMaterial({
-  color: 0xffd76a, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  color: 0xffd76a,
+  transparent: true,
+  opacity: 0.18,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
 });
 
 const chestBody = new THREE.BoxGeometry(1.2, 0.7, 0.8);
@@ -55,49 +68,86 @@ function decorate(g) {
   const glow = makeGlow(0xffc94a, 4);
   glow.position.y = 2;
   g.add(coin, beam, glow);
-  g.traverse((o) => { if (o.isMesh && o !== beam) o.castShadow = true; });
+  g.traverse((o) => {
+    if (o.isMesh && o !== beam) o.castShadow = true;
+  });
   g.userData.coin = coin;
   g.userData.glow = glow;
   return g;
 }
 
-// isClear(x, z) -> false where a chest would sit inside a tree, on the jetty, etc.
-export function createTreasure(isClear) {
-  const group = new THREE.Group();
-  const items = [];
+// Where the treasure goes. Pure (no meshes), so tests can check it.
+// isClear(x, z) -> false where a chest would sit in a tree, on the jetty, etc.
+// Returns [{ id, kind: 'land' | 'sandbar' | 'sea', x, z }] in a fixed order: ids are stable per seed.
+export function planTreasure(isClear) {
+  const spots = [];
+  const add = (kind, x, z) => spots.push({ id: spots.length, kind, x, z });
 
-  for (let tries = 0; items.length < LAND_CHESTS && tries < 5000; tries++) {
-    const a = rand() * Math.PI * 2;
-    const r = Math.sqrt(rand()) * ISLAND_RADIUS;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    const h = heightAt(x, z);
-    if (h < 0.4 || h > 12 || !isClear(x, z)) continue;
-    if (items.some((it) => Math.hypot(it.x - x, it.z - z) < 15)) continue; // spread them out
-    const obj = decorate(makeChest());
-    obj.position.set(x, h - 0.05, z);
-    obj.rotation.y = rand() * Math.PI * 2;
-    group.add(obj);
-    items.push({ obj, x, z, sea: false, collected: false, fade: 0 });
+  for (const isl of getIslands()) {
+    const want = CHESTS_PER_ISLAND[isl.name] ?? 2;
+    const spacing = isl.r * 0.25;
+    let placed = 0;
+    for (let tries = 0; placed < want && tries < 5000; tries++) {
+      const a = rand() * Math.PI * 2;
+      const r = Math.sqrt(rand()) * isl.r;
+      const x = isl.x + Math.cos(a) * r,
+        z = isl.z + Math.sin(a) * r;
+      const h = heightAt(x, z);
+      if (h < HIGH_WATER || h > 12 || !isClear(x, z)) continue;
+      if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < spacing)) continue;
+      add('land', x, z);
+      placed++;
+    }
   }
 
-  for (let tries = 0; items.filter((i) => i.sea).length < SEA_CRATES && tries < 5000; tries++) {
+  // Sunken treasure on the first sandbar: underwater at high tide.
+  const bar = getSandbars()[0];
+  if (bar) add('sandbar', bar.x, bar.z);
+
+  // Crates drifting at sea, clear of every island.
+  const islands = getIslands();
+  let crates = 0;
+  for (let tries = 0; crates < SEA_CRATES && tries < 5000; tries++) {
     const a = rand() * Math.PI * 2;
-    const r = 75 + rand() * 45; // keep crates inside the minimap
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const r = 75 + rand() * 95;
+    const x = Math.cos(a) * r,
+      z = Math.sin(a) * r;
     if (heightAt(x, z) > -2.2) continue;
-    if (items.some((it) => Math.hypot(it.x - x, it.z - z) < 25)) continue;
-    const obj = decorate(makeCrate());
-    obj.position.set(x, 0, z);
-    group.add(obj);
-    items.push({ obj, x, z, sea: true, collected: false, fade: 0 });
+    if (islands.some((isl) => Math.hypot(isl.x - x, isl.z - z) < isl.r + 12)) continue;
+    if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 25)) continue;
+    add('sea', x, z);
+    crates++;
   }
+  return spots;
+}
+
+export function createTreasure(plan) {
+  const group = new THREE.Group();
+  const items = plan.map((spot) => {
+    const sea = spot.kind === 'sea';
+    const obj = decorate(sea ? makeCrate() : makeChest());
+    obj.position.set(spot.x, sea ? 0 : heightAt(spot.x, spot.z) - 0.05, spot.z);
+    obj.rotation.y = (spot.id * 2.39996) % (Math.PI * 2); // varied, and no extra random draws
+    group.add(obj);
+    return { ...spot, obj, sea, collected: false, fade: 0 };
+  });
 
   const total = items.length;
   let found = 0;
 
-  // player / boat: {x, z} or null. Returns how many were picked up this frame.
+  // For restoring saved progress: mark these ids found without the pickup animation.
+  function restore(ids) {
+    for (const it of items) {
+      if (!ids.includes(it.id) || it.collected) continue;
+      it.collected = true;
+      it.obj.visible = false;
+      found++;
+    }
+  }
+
+  // player / boat: {x, z} or null. Returns the items picked up this frame.
   function update(dt, t, player, boat) {
-    let picked = 0;
+    const picked = [];
     for (const it of items) {
       const o = it.obj;
       if (it.collected) {
@@ -120,7 +170,7 @@ export function createTreasure(isClear) {
       if (who && Math.hypot(who.x - it.x, who.z - it.z) < reach) {
         it.collected = true;
         found++;
-        picked++;
+        picked.push(it);
       }
     }
     return picked;
@@ -136,9 +186,15 @@ export function createTreasure(isClear) {
   return {
     group,
     update,
+    restore,
     setNight,
     items,
-    get found() { return found; },
+    get found() {
+      return found;
+    },
+    get foundIds() {
+      return items.filter((i) => i.collected).map((i) => i.id);
+    },
     total,
   };
 }

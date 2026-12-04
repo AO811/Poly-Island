@@ -1,40 +1,57 @@
 # Poly Island
 
-Sail, explore and hunt for treasure on a low-poly island that's generated fresh every time, or rebuilt exactly from a shared link. Built with [three.js](https://threejs.org/) and [Vite](https://vite.dev/), with no game engine and no art or audio files: every mesh, texture and sound is made in code.
+**[▶ Play it in your browser](https://poly-isles.vercel.app/)**. It works on desktop and on phones, with nothing to install.
+
+Sail, explore and hunt for treasure on a low-poly island that's generated fresh every day, or rebuilt exactly from a shared link. Built with [three.js](https://threejs.org/) and [Vite](https://vite.dev/), with no game engine and no art or audio files: every mesh, texture and sound is made in code.
 
 ![A low-poly island with pine forest, a lighthouse, a jetty and a sailboat](docs/hero.jpg)
 
-| Night falls | View from the lighthouse | On a phone |
-| --- | --- | --- |
-| ![The lighthouse beam sweeping the sea at night](docs/night.jpg) | ![Looking across the forest from the lighthouse gallery](docs/lighthouse-view.jpg) | ![Sailing with the touch thumbstick](docs/mobile.jpg) |
+| A storm rolls in                                       | Night falls                                                      | View from the lighthouse                                                           | On a phone                                            |
+| ------------------------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| ![Rain and grey skies over the island](docs/storm.jpg) | ![The lighthouse beam sweeping the sea at night](docs/night.jpg) | ![Looking across the forest from the lighthouse gallery](docs/lighthouse-view.jpg) | ![Sailing with the touch thumbstick](docs/mobile.jpg) |
 
 ## What you can do
 
 - **Sail** a small boat that's pushed by the wind. Your speed depends on your angle to the wind: you're fastest on a beam reach and stall if you point straight into it.
 - **Go ashore** at the jetty, or drop anchor off any beach, and explore on foot in first person.
-- **Find treasure:** 7 chests hidden on land and 5 crates drifting at sea. Gold beams help you spot them.
-- **Fish** at the rippling spots in the shallows, from the boat or the shore. Wait for a bite, then strike before it gets away.
-- **Climb the lighthouse** for a view across the island. At night its beam sweeps the sea.
-- **Share an island:** every island has a number, and the link in your address bar rebuilds that exact island for anyone who opens it.
+- **Race the treasure hunt.** There are 13 treasures to find:
+  - chests hidden on Poly Island and on the Far Isle
+  - crates drifting at sea
+  - one chest on a sandbar that only shows at low tide
 
-The day/night cycle runs about 90 seconds. At night, lanterns light the jetty and the boat, and the moon comes up. The trees sway with the same wind that drives the boat. All sound is generated live: surf that grows louder near the shore, wind, a creaking hull, and footsteps that sound different on sand, grass, wood and metal.
+  The clock starts when you first move. Your best time is saved for each island, and **Share** makes a link that challenges a friend to beat it.
+
+- **Play today's island.** Everyone gets the same island each day (by UTC date). You can also roll a random one, or open any island by number.
+- **Sail to the Far Isle,** a low, palm-covered island a long sail away. Find it on the map (**M**).
+- **Fish** at the rippling spots in the shallows, from the boat or the shore. Wait for a bite, then strike before it gets away. Six species, from sardines to the legendary golden grouper, are recorded in your **fish journal** (**J**).
+- **Climb the lighthouse** for a view across the island. At night its beam sweeps the sea.
+
+**The world keeps changing:**
+
+- **Weather** shifts every couple of minutes between clear, breezy, rain and storms. Storms bring stronger, gusty wind, bigger waves, fog, lightning and thunder.
+- **Tides** rise and fall over four minutes. They cover and uncover sandbars, and can strand a boat left too close to shore. There's always a way out into deeper water, and if the tide cuts you off you can swim back to the boat.
+- **Day and night:** at night, lanterns light the jetty and the boat, and the moon comes up.
+
+**Your progress is kept in the browser:** treasure found, times and the fish journal, separately for every island.
 
 ## Controls
 
 ### Keyboard and mouse
 
-| Key | Sailing | On foot |
-| --- | --- | --- |
-| **W / ↑** | Sail (catch the wind) | Walk forward |
-| **S / ↓** | Back-paddle | Walk back |
-| **A D / ← →** | Steer | Strafe |
-| **Mouse** | – | Look around (click the screen first) |
-| **Shift** | – | Run |
-| **Space** | – | Jump |
-| **E** | Dock, go ashore, fish | Board the boat, climb the lighthouse, fish |
-| **M** | Toggle the large map | Toggle the large map |
-| **C** | Free camera (drag to orbit, scroll to zoom) | Free camera |
-| **N** | Sound on/off | Sound on/off |
+| Key           | Sailing                                     | On foot                                    |
+| ------------- | ------------------------------------------- | ------------------------------------------ |
+| **W / ↑**     | Sail (catch the wind)                       | Walk forward                               |
+| **S / ↓**     | Back-paddle                                 | Walk back                                  |
+| **A D / ← →** | Steer                                       | Strafe                                     |
+| **Mouse**     | –                                           | Look around (click the screen first)       |
+| **Shift**     | –                                           | Run                                        |
+| **Space**     | –                                           | Jump                                       |
+| **E**         | Dock, go ashore, fish                       | Board the boat, climb the lighthouse, fish |
+| **M**         | Toggle the large map                        | Toggle the large map                       |
+| **J**         | Fish journal                                | Fish journal                               |
+| **C**         | Free camera (drag to orbit, scroll to zoom) | Free camera                                |
+| **N**         | Sound on/off                                | Sound on/off                               |
+| **Esc**       | Menu and settings                           | Menu and settings                          |
 
 When **E** can do something, a prompt shows what. You can also click the prompt.
 
@@ -44,6 +61,19 @@ When **E** can do something, a prompt shows what. You can also click the prompt.
 - **Right side:** drag to look around while walking.
 - **Tap the prompt** to dock, board, fish or climb. A **Jump** button appears while you're on foot.
 - **Tap the map** to enlarge it.
+
+### Settings
+
+Open the menu with **Esc** or the **Menu** button. The settings are:
+
+- **Graphics quality.** Auto picks Low, Medium or High for your device, and drops a level if the frame rate stays low.
+- **Volume**
+- **Look speed**
+- **Day length**
+- **Head bob**
+- **Frame-rate counter**
+
+Settings are remembered between visits.
 
 ## Run it locally
 
@@ -58,40 +88,66 @@ npm run dev
 
 Then open the address it prints (usually http://localhost:5173).
 
-To build a static version, for any web host:
+| Command           | What it does                                       |
+| ----------------- | -------------------------------------------------- |
+| `npm run build`   | Build a static site into `dist/`, for any web host |
+| `npm run preview` | Serve `dist/` locally to check it                  |
+| `npm test`        | Run the tests ([Vitest](https://vitest.dev/))      |
+| `npm run lint`    | Check the code with ESLint                         |
+| `npm run format`  | Format everything with Prettier                    |
 
-```bash
-npm run build     # outputs to dist/
-npm run preview   # serves dist/ locally to check it
-```
+Every push and pull request runs lint, the format check, the tests and the build on GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)).
 
-### Sharing and URL options
+### URL options
 
-- `?seed=4242` rebuilds island #4242: the same terrain, jetty, lighthouse, trees, treasure and fishing spots. The **Share island** button copies the link for you.
-- `?time=0.9` starts at a given time of day (0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset).
+| Option           | What it does                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `?seed=4242`     | Rebuilds island #4242: the same terrain, trees, jetty, lighthouse, treasure and fishing spots. Without it you get today's island |
+| `&beat=252`      | A time to beat, in seconds. Share links add this after you've finished a hunt                                                    |
+| `?time=0.9`      | Start at a time of day (0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset)                                                 |
+| `?weather=storm` | Start in `clear`, `breezy`, `rain` or `storm` weather                                                                            |
+| `?tide=low`      | Start at `low` or `high` tide (or a number from -1 to 1)                                                                         |
+| `?fps`           | Show the frame-rate counter                                                                                                      |
+| `?play`          | Skip the start screen                                                                                                            |
 
 ## How it works
 
-| File | What it does |
-| --- | --- |
-| [`src/main.js`](src/main.js) | Sets up the scene, switches between sailing, walking and free camera, handles interactions, the HUD and the main loop |
-| [`src/rng.js`](src/rng.js) | Seeded random numbers (mulberry32), so a seed always produces the same island |
-| [`src/world.js`](src/world.js) | Island shape (layered Perlin noise with a radial falloff), flat-shaded terrain, and a height texture for shaders |
-| [`src/water.js`](src/water.js) | Waves moved on the GPU, shallow-water colour, shoreline foam, sky reflection and sun glint |
-| [`src/sky.js`](src/sky.js) | Gradient sky dome with sun and moon, stars, and the sun/moon light |
-| [`src/props.js`](src/props.js) | Thousands of trees and rocks drawn in batches (instanced), swaying in the wind, plus collision for walking |
-| [`src/boat.js`](src/boat.js) | Sailing physics: how speed depends on the wind angle, steering, rocking on the waves, and the wake |
-| [`src/player.js`](src/player.js) | First-person walking: mouse look, gravity and jumping, and following the ground |
-| [`src/jetty.js`](src/jetty.js), [`src/lighthouse.js`](src/lighthouse.js) | Pick a good spot on each island's coast and build there |
-| [`src/treasure.js`](src/treasure.js), [`src/fishing.js`](src/fishing.js) | Treasure and fishing |
-| [`src/audio.js`](src/audio.js) | All sound, synthesised with the Web Audio API |
-| [`src/minimap.js`](src/minimap.js), [`src/touch.js`](src/touch.js) | The map, and touch controls |
+| File                                                                     | What it does                                                                                                     |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| [`src/main.js`](src/main.js)                                             | Sets up the renderer and scene, switches between sailing, walking and free camera, and runs the main loop        |
+| [`src/generate.js`](src/generate.js)                                     | Builds a whole world from a seed, in a fixed order so it always comes out the same                               |
+| [`src/rng.js`](src/rng.js)                                               | Seeded random numbers (mulberry32)                                                                               |
+| [`src/world.js`](src/world.js)                                           | Island and sandbar shapes (layered Perlin noise with a radial falloff), flat-shaded terrain, and height textures |
+| [`src/rules.js`](src/rules.js)                                           | Where you can stand, wade, swim and sail, taking the tide into account                                           |
+| [`src/environment.js`](src/environment.js)                               | Weather, wind, tides, rain, lightning, clouds and birds                                                          |
+| [`src/water.js`](src/water.js)                                           | Waves moved on the GPU, shallow-water colour, shoreline foam, sky reflection and sun glint                       |
+| [`src/sky.js`](src/sky.js)                                               | Gradient sky dome with sun and moon, stars, overcast skies, and the sun/moon light                               |
+| [`src/props.js`](src/props.js)                                           | Thousands of trees and rocks drawn in batches (instanced), swaying in the wind, plus collision                   |
+| [`src/boat.js`](src/boat.js)                                             | Sailing physics: the wind curve, steering, hull collision at several points, rocking on the waves, and the wake  |
+| [`src/player.js`](src/player.js)                                         | First-person walking: mouse look, gravity and jumping, and following the ground                                  |
+| [`src/interactions.js`](src/interactions.js)                             | What **E** does right now: dock, go ashore, board, climb, fish                                                   |
+| [`src/jetty.js`](src/jetty.js), [`src/lighthouse.js`](src/lighthouse.js) | Pick a good spot on the coast and build there                                                                    |
+| [`src/treasure.js`](src/treasure.js), [`src/hunt.js`](src/hunt.js)       | Where treasure goes, and the timed hunt                                                                          |
+| [`src/fishing.js`](src/fishing.js)                                       | Fishing spots, bites and catches                                                                                 |
+| [`src/save.js`](src/save.js), [`src/settings.js`](src/settings.js)       | Progress, the fish journal and settings in `localStorage`; the daily seed; quality presets                       |
+| [`src/hud.js`](src/hud.js), [`src/menus.js`](src/menus.js)               | The heads-up display, start screen, pause menu and journal                                                       |
+| [`src/audio.js`](src/audio.js)                                           | All sound, synthesised with the Web Audio API                                                                    |
+| [`src/minimap.js`](src/minimap.js), [`src/touch.js`](src/touch.js)       | The map, and touch controls                                                                                      |
+
+The tests in [`test/`](test/) check that the game holds together:
+
+- the same seed builds the same world
+- every jetty ends in water deep enough for the boat
+- the sail curve behaves like a real one
+- treasure lands where it can be reached
+- hunt times and progress are saved correctly
 
 A few techniques that may be useful if you're learning three.js:
 
 - **One batch per tree type.** Each tree type is merged into one geometry and drawn as an `InstancedMesh`, so thousands of trees take a handful of draw calls.
 - **Extending built-in materials.** The water and the trees take three's standard material and add shader code via `onBeforeCompile`, so lighting, shadows and fog keep working. The trees use a matching depth material, so their shadows sway too.
-- **One wave formula in two places.** The same formula runs in the water's vertex shader and in JavaScript, so the boat, crates and fishing bobbers float on the waves you see.
+- **One wave formula in two places.** The same formula runs in the water's vertex shader and in JavaScript, so the boat, crates and fishing bobbers float on the waves you see. The tide and the weather only change its two inputs: the sea level and the wave height.
+- **Quality that doesn't change the world.** Lower settings draw fewer trees, but every tree is still placed. The random numbers are used in the same order at every setting, so the treasure and fishing spots never move.
 
 ## License
 

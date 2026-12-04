@@ -1,0 +1,92 @@
+import { loadIsland, saveIsland, resetIsland } from './save.js';
+
+// The treasure hunt for the current island: a timer that starts when you first move,
+// stops at the last treasure, and the progress and best time kept between visits.
+// A shared link can carry a time to beat (?beat=252).
+
+export function createHunt() {
+  let seed = null;
+  let progress = null;
+  let total = 0;
+  let saveTimer = 0;
+  let challenge = null;
+
+  function save() {
+    if (seed !== null) saveIsland(seed, progress);
+  }
+
+  return {
+    // Call after building a world: restores found treasure for this seed.
+    load(newSeed, treasure) {
+      seed = newSeed;
+      total = treasure.total;
+      progress = loadIsland(seed);
+      treasure.restore(progress.found);
+    },
+    setChallenge(seconds) {
+      challenge = seconds > 0 ? seconds : null;
+    },
+    get challenge() {
+      return challenge;
+    },
+
+    get elapsed() {
+      return progress.elapsed;
+    },
+    get best() {
+      return progress.best;
+    },
+    get done() {
+      return progress.found.length >= total;
+    },
+    get started() {
+      return progress.started;
+    },
+    get running() {
+      return progress.started && progress.found.length < total;
+    },
+
+    // The first move of a fresh hunt starts the clock.
+    start() {
+      if (progress.started || progress.found.length >= total) return;
+      progress.started = true;
+      save();
+    },
+
+    tick(dt) {
+      if (!this.running) return;
+      progress.elapsed += dt;
+      saveTimer -= dt;
+      if (saveTimer <= 0) {
+        saveTimer = 5;
+        save();
+      }
+    },
+
+    // After treasure is picked up. Returns { finished, time, newBest, beatChallenge }.
+    found(treasure) {
+      progress.found = treasure.foundIds;
+      const finished = progress.found.length >= total;
+      let newBest = false;
+      if (finished) {
+        newBest = progress.best === null || progress.elapsed < progress.best;
+        if (newBest) progress.best = progress.elapsed;
+      }
+      save();
+      return {
+        finished,
+        time: progress.elapsed,
+        newBest,
+        beatChallenge: finished && challenge !== null && progress.elapsed < challenge,
+      };
+    },
+
+    // Start this island's hunt over (the caller rebuilds the world so the treasure returns).
+    reset() {
+      resetIsland(seed);
+      progress = loadIsland(seed);
+    },
+
+    save,
+  };
+}

@@ -21,10 +21,16 @@ export function getGlowTexture() {
 }
 
 export function makeGlow(color, size) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: getGlowTexture(), color, transparent: true, opacity: 0,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  }));
+  const s = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: getGlowTexture(),
+      color,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
   s.scale.setScalar(size);
   return s;
 }

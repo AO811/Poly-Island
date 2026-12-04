@@ -50,12 +50,17 @@ function buildBoatMesh() {
 
   const sailGeo = new THREE.BufferGeometry();
   // Three triangles around a bulged centre point so the sail looks filled with wind.
-  const head = [0, 5.4, 0.05], tack = [0, 1.2, 0.05], clew = [0, 1.2, 2.3], belly = [0.45, 2.6, 0.8];
-  sailGeo.setAttribute('position', new THREE.Float32BufferAttribute([
-    ...head, ...tack, ...belly,
-    ...tack, ...clew, ...belly,
-    ...clew, ...head, ...belly,
-  ], 3));
+  const head = [0, 5.4, 0.05],
+    tack = [0, 1.2, 0.05],
+    clew = [0, 1.2, 2.3],
+    belly = [0.45, 2.6, 0.8];
+  sailGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [...head, ...tack, ...belly, ...tack, ...clew, ...belly, ...clew, ...head, ...belly],
+      3
+    )
+  );
   sailGeo.computeVertexNormals();
   const sail = new THREE.Mesh(
     sailGeo,
@@ -79,7 +84,10 @@ function buildBoatMesh() {
   boat.add(pole);
 
   boat.traverse((o) => {
-    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
   });
 
   const lantern = makeLantern({ range: 14, power: 8 });
@@ -93,8 +101,16 @@ function buildBoatMesh() {
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 // How well the boat sails at a given angle off the wind (degrees, 0 = straight into it).
-const POLAR = [[0, 0.06], [30, 0.1], [45, 0.6], [70, 0.95], [100, 1], [135, 0.9], [180, 0.65]];
-function sailEfficiency(deg) {
+const POLAR = [
+  [0, 0.06],
+  [30, 0.1],
+  [45, 0.6],
+  [70, 0.95],
+  [100, 1],
+  [135, 0.9],
+  [180, 0.65],
+];
+export function sailEfficiency(deg) {
   for (let i = 1; i < POLAR.length; i++) {
     const [a1, e1] = POLAR[i];
     if (deg <= a1) {
@@ -105,7 +121,7 @@ function sailEfficiency(deg) {
   return POLAR[POLAR.length - 1][1];
 }
 
-function pointOfSail(deg) {
+export function pointOfSail(deg) {
   if (deg < 35) return 'In irons';
   if (deg < 60) return 'Close-hauled';
   if (deg < 110) return 'Beam reach';
@@ -113,16 +129,29 @@ function pointOfSail(deg) {
   return 'Running';
 }
 
+// Points around the hull (local x, z; forward is -z) that must stay in open water.
+const HULL_POINTS = [
+  [0, 0],
+  [0, -2.6],
+  [0, 2.1],
+  [-0.9, 0.3],
+  [0.9, 0.3],
+];
+
 // isBlocked(x, z) -> true for land, the jetty, or anything else the hull can't pass.
-export function createBoat({ scene, isBlocked, waveHeight }) {
+// floorAt(x, z) -> terrain height, so a boat left aground by a falling tide can still
+// move towards deeper water instead of being stuck.
+export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius = 280 }) {
   const { boat, rig, flag, lantern } = buildBoatMesh();
   scene.add(boat);
 
   const state = {
-    x: 0, z: 0,
+    x: 0,
+    z: 0,
     heading: 0, // radians around Y; forward = (-sin, -cos)
     speed: 0,
-    pitch: 0, roll: 0,
+    pitch: 0,
+    roll: 0,
     moored: false, // tied up (at the jetty or anchored off a beach)
     offWind: 90, // degrees between bow and where the wind comes from
     efficiency: 1,
@@ -156,6 +185,25 @@ export function createBoat({ scene, isBlocked, waveHeight }) {
     m.position.set(sx, waveHeight(sx, sz, t) + 0.05, sz);
     m.userData.age = 0;
     m.visible = true;
+  }
+
+  // Would the hull at (x, z, heading) hit something? A point only counts as hitting if it
+  // is blocked AND no deeper than where that same point is now, so you can always back
+  // off into deeper water.
+  function hullHits(x, z, heading, cx, cz, cHeading) {
+    const s = Math.sin(heading),
+      c = Math.cos(heading);
+    const cs = Math.sin(cHeading),
+      cc = Math.cos(cHeading);
+    for (const [lx, lz] of HULL_POINTS) {
+      const px = x + lx * c + lz * s,
+        pz = z - lx * s + lz * c;
+      if (!isBlocked(px, pz)) continue;
+      const qx = cx + lx * cc + lz * cs,
+        qz = cz - lx * cs + lz * cc;
+      if (floorAt(px, pz) >= floorAt(qx, qz) - 0.01) return true;
+    }
+    return false;
   }
 
   function moorAt(x, z, heading) {
@@ -194,12 +242,13 @@ export function createBoat({ scene, isBlocked, waveHeight }) {
       // Steering works better with some way on, like a real rudder.
       // (a little steerage even when stopped, so you can turn out of irons)
       const grip = 0.6 + 0.4 * Math.min(1, Math.abs(state.speed) / 6);
-      state.heading += steer * 1.3 * grip * Math.sign(state.speed || 1) * dt;
+      const newHeading = state.heading + steer * 1.3 * grip * Math.sign(state.speed || 1) * dt;
+      if (!hullHits(state.x, state.z, newHeading, state.x, state.z, state.heading)) state.heading = newHeading;
 
       // Move, unless that would run us aground or off the edge of the world.
       const nx = state.x - Math.sin(state.heading) * state.speed * dt;
       const nz = state.z - Math.cos(state.heading) * state.speed * dt;
-      if (isBlocked(nx, nz) || Math.hypot(nx, nz) > 280) {
+      if (hullHits(nx, nz, state.heading, state.x, state.z, state.heading) || Math.hypot(nx, nz) > worldRadius) {
         state.speed *= -0.3; // bump
       } else {
         state.x = nx;
@@ -208,14 +257,17 @@ export function createBoat({ scene, isBlocked, waveHeight }) {
     }
 
     // Float on the waves: sample bow/stern and port/starboard for tilt.
-    const fx = -Math.sin(state.heading), fz = -Math.cos(state.heading);
+    const fx = -Math.sin(state.heading),
+      fz = -Math.cos(state.heading);
     const bow = waveHeight(state.x + fx * 2, state.z + fz * 2, t);
     const stern = waveHeight(state.x - fx * 2, state.z - fz * 2, t);
     const port = waveHeight(state.x + fz * 0.9, state.z - fx * 0.9, t);
     const star = waveHeight(state.x - fz * 0.9, state.z + fx * 0.9, t);
-    const heel = input.forward && !state.moored ? Math.sign(Math.sin(rel)) * 0.12 * wind.strength * state.efficiency : 0;
+    const heel =
+      input.forward && !state.moored ? Math.sign(Math.sin(rel)) * 0.12 * wind.strength * state.efficiency : 0;
     const targetPitch = Math.atan2(bow - stern, 4);
-    const targetRoll = Math.atan2(star - port, 1.8) + heel + steer * 0.08 * Math.min(1, Math.abs(state.speed) / MAX_SPEED);
+    const targetRoll =
+      Math.atan2(star - port, 1.8) + heel + steer * 0.08 * Math.min(1, Math.abs(state.speed) / MAX_SPEED);
     const k = 1 - Math.exp(-6 * dt);
     state.pitch += (targetPitch - state.pitch) * k;
     state.roll += (targetRoll - state.roll) * k;
@@ -242,7 +294,10 @@ export function createBoat({ scene, isBlocked, waveHeight }) {
       if (!m.visible) continue;
       m.userData.age += dt;
       const a = m.userData.age / 1.6;
-      if (a >= 1) { m.visible = false; continue; }
+      if (a >= 1) {
+        m.visible = false;
+        continue;
+      }
       m.scale.setScalar(1 + a * 3);
       m.material.opacity = 0.6 * (1 - a);
       m.position.y = waveHeight(m.position.x, m.position.z, t) + 0.05;

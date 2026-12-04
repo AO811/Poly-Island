@@ -2,7 +2,8 @@
 // - left half: a floating thumbstick (appears where you touch) to sail or walk
 // - right half: drag to look around while walking
 // - on-screen Jump button while walking; the action prompt is tappable everywhere.
-// Turned on by the first touch, so mouse-and-keyboard players never see it.
+// Turned on at load on touch-first devices, or by the first touch anywhere,
+// so mouse-and-keyboard players never see it.
 
 const STICK_RADIUS = 55;
 
@@ -24,6 +25,15 @@ export function createTouchControls({ canvas, getMode, onLook }) {
     enabled = true;
     document.body.classList.add('touch');
   }
+
+  if (window.matchMedia?.('(hover: none) and (pointer: coarse)').matches) enable();
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType === 'touch') enable();
+    },
+    { capture: true }
+  );
 
   function setKnob(dx, dy) {
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -49,9 +59,13 @@ export function createTouchControls({ canvas, getMode, onLook }) {
 
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerId === stickId) {
-      let dx = e.clientX - stickOrigin.x, dy = e.clientY - stickOrigin.y;
+      let dx = e.clientX - stickOrigin.x,
+        dy = e.clientY - stickOrigin.y;
       const len = Math.hypot(dx, dy);
-      if (len > STICK_RADIUS) { dx *= STICK_RADIUS / len; dy *= STICK_RADIUS / len; }
+      if (len > STICK_RADIUS) {
+        dx *= STICK_RADIUS / len;
+        dy *= STICK_RADIUS / len;
+      }
       stick.x = dx / STICK_RADIUS;
       stick.y = dy / STICK_RADIUS;
       setKnob(dx, dy);
@@ -72,10 +86,15 @@ export function createTouchControls({ canvas, getMode, onLook }) {
   canvas.addEventListener('pointerup', end);
   canvas.addEventListener('pointercancel', end);
 
-  jumpBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); jumpQueued = true; });
+  jumpBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    jumpQueued = true;
+  });
 
   return {
-    get enabled() { return enabled; },
+    get enabled() {
+      return enabled;
+    },
     // Merge into the keyboard input. Pushing the stick all the way runs.
     apply(input) {
       if (!enabled) return;
@@ -85,7 +104,10 @@ export function createTouchControls({ canvas, getMode, onLook }) {
       input.left ||= stick.x < -dead;
       input.right ||= stick.x > dead;
       input.run ||= Math.hypot(stick.x, stick.y) > 0.95;
-      if (jumpQueued) { input.jump = true; jumpQueued = false; }
+      if (jumpQueued) {
+        input.jump = true;
+        jumpQueued = false;
+      }
     },
   };
 }

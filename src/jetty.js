@@ -5,7 +5,7 @@ import { makeLantern } from './lantern.js';
 
 // A wooden jetty running from a beach out into deep enough water to moor the boat.
 
-const DECK_Y = 1.1;
+const DECK_Y = 1.5; // clear of the highest tide plus storm waves
 const WIDTH = 2.4;
 
 const plankMat = new THREE.MeshStandardMaterial({ color: 0xa27a4f, flatShading: true });
@@ -14,16 +14,21 @@ const plankGeo = new THREE.BoxGeometry(0.46, 0.14, WIDTH);
 const postGeo = new THREE.CylinderGeometry(0.14, 0.16, 1, 5);
 
 // Look around the island for a shore that drops off quickly, so the jetty stays short.
-function findSite() {
+export function findJettySite() {
   let best = null;
   for (let k = 0; k < 96; k++) {
     const a = (k / 96) * Math.PI * 2;
-    const cx = Math.cos(a), sz = Math.sin(a);
+    const cx = Math.cos(a),
+      sz = Math.sin(a);
     const h = (r) => heightAt(cx * r, sz * r);
 
     // Outermost land along this ray.
     let shore = -1;
-    for (let r = 95; r > 5; r -= 0.5) if (h(r) > 0.6) { shore = r; break; }
+    for (let r = 95; r > 5; r -= 0.5)
+      if (h(r) > 0.6) {
+        shore = r;
+        break;
+      }
     if (shore < 0) continue;
 
     // Start where the ground reaches deck height, but not too far inland.
@@ -44,7 +49,7 @@ function findSite() {
 }
 
 export function createJetty() {
-  const { angle, start, len } = findSite();
+  const { angle, start, len } = findJettySite();
   const dir = new THREE.Vector2(Math.cos(angle), Math.sin(angle)); // points out to sea
   const origin = new THREE.Vector2(dir.x * start, dir.y * start);
 
@@ -77,7 +82,12 @@ export function createJetty() {
   const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.7), postMat);
   arm.position.set(len - 0.3, DECK_Y + 2.3, -WIDTH / 2 + 0.45);
   group.add(lampPost, arm);
-  group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  group.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
 
   const lantern = makeLantern({ range: 18, power: 12 });
   lantern.group.position.set(len - 0.3, DECK_Y + 2.0, -WIDTH / 2 + 0.75);
@@ -85,7 +95,8 @@ export function createJetty() {
 
   // World <-> jetty-local helpers. u runs along the jetty, v across it.
   const toLocal = (x, z) => {
-    const dx = x - origin.x, dz = z - origin.y;
+    const dx = x - origin.x,
+      dz = z - origin.y;
     return { u: dx * dir.x + dz * dir.y, v: -dx * dir.y + dz * dir.x };
   };
   const toWorld = (u, v) => ({
@@ -99,7 +110,7 @@ export function createJetty() {
   }
 
   // Where the boat ties up (alongside, near the end) and where you step off.
-  const berth = toWorld(len - 3, WIDTH / 2 + 1.7);
+  const berth = toWorld(len - 3, WIDTH / 2 + 1.9); // hull side points stay clear of the deck
   berth.heading = Math.atan2(-dir.x, -dir.y); // bow pointing out to sea
   const landing = toWorld(len - 3, 0);
   landing.y = DECK_Y;
@@ -107,7 +118,14 @@ export function createJetty() {
   landing.lookAt = toWorld(len - 10, 0);
 
   return {
-    group, angle, contains, berth, landing, deckY: DECK_Y, setNight: lantern.setNight,
-    start: toWorld(0, 0), end: toWorld(len, 0), // for the map
+    group,
+    angle,
+    contains,
+    berth,
+    landing,
+    deckY: DECK_Y,
+    setNight: lantern.setNight,
+    start: toWorld(0, 0),
+    end: toWorld(len, 0), // for the map
   };
 }

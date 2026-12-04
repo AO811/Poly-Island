@@ -6,6 +6,9 @@ export function createAudio() {
   let ctx = null;
   let master = null;
   let muted = localStorage.getItem('poly-island-muted') === '1';
+  let volume = 0.8;
+  let paused = false;
+  const level = () => (muted ? 0 : volume);
   let white = null;
   let brown = null;
   const beds = {};
@@ -44,24 +47,28 @@ export function createAudio() {
 
   // Browsers only allow audio after a user gesture, so this runs on the first one.
   function start() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (ctx) {
+      if (ctx.state === 'suspended' && !paused) ctx.resume();
+      return;
+    }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.8;
+    master.gain.value = level();
     master.connect(ctx.destination);
     white = noiseBuffer(3, 'white');
     brown = noiseBuffer(4, 'brown');
     beds.surf = bed(brown, 'lowpass', 500);
     beds.wind = bed(white, 'bandpass', 500, 0.9);
     beds.hull = bed(white, 'bandpass', 900, 0.6);
+    beds.rain = bed(white, 'highpass', 2500, 0.5);
   }
   for (const ev of ['pointerdown', 'keydown', 'touchstart']) window.addEventListener(ev, start, { passive: true });
 
   const ramp = (param, value, time = 0.25) => param.setTargetAtTime(value, ctx.currentTime, time);
 
-  // env: { shore 0..1, wind 0..1, exposure 0..1+, speed (boat), sailing, t }
+  // env: { shore 0..1, wind 0..1+, exposure 0..1+, speed (boat), sailing, rain 0..1, t }
   function update(dt, env) {
     if (!ctx) return;
     // Surf comes in sets: swell the volume slowly, louder near the shoreline.
@@ -72,6 +79,8 @@ export function createAudio() {
     const w = env.wind * env.wind;
     ramp(beds.wind.gain.gain, (0.015 + 0.13 * w) * env.exposure, 0.5);
     ramp(beds.wind.filter.frequency, 300 + 600 * env.wind + Math.sin(env.t * 2.3) * 80, 0.3);
+
+    ramp(beds.rain.gain.gain, (env.rain ?? 0) * 0.22, 0.6);
 
     const sp = env.sailing ? Math.min(1, Math.abs(env.speed) / 14) : 0;
     ramp(beds.hull.gain.gain, sp * 0.16, 0.3);
@@ -158,11 +167,15 @@ export function createAudio() {
     },
     chime() {
       if (!ctx) return;
-      [1046.5, 1318.5, 1568, 2093].forEach((f, i) => tone({ type: 'triangle', freq: f, dur: 1.1, vol: 0.12, delay: i * 0.09 }));
+      [1046.5, 1318.5, 1568, 2093].forEach((f, i) =>
+        tone({ type: 'triangle', freq: f, dur: 1.1, vol: 0.12, delay: i * 0.09 })
+      );
     },
     fanfare() {
       if (!ctx) return;
-      [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => tone({ type: 'triangle', freq: f, dur: 0.6, vol: 0.12, delay: i * 0.13 }));
+      [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) =>
+        tone({ type: 'triangle', freq: f, dur: 0.6, vol: 0.12, delay: i * 0.13 })
+      );
     },
     splash() {
       if (!ctx) return;
@@ -178,6 +191,25 @@ export function createAudio() {
       tone({ freq: 880, dur: 0.08, vol: 0.15 });
       tone({ freq: 880, dur: 0.08, vol: 0.15, delay: 0.12 });
     },
+    // Thunder: a crack, then a long low rumble. delay in seconds (light travels faster).
+    thunder(delay = 1, strength = 1) {
+      if (!ctx) return;
+      setTimeout(() => {
+        noiseHit({ type: 'lowpass', freq: 1800, sweepTo: 200, dur: 0.6, vol: 0.35 * strength });
+        const t = ctx.currentTime;
+        const src = ctx.createBufferSource();
+        src.buffer = brown;
+        const f = ctx.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.value = 220;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.9 * strength, t + 0.25);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 3.5);
+        src.connect(f).connect(g).connect(master);
+        src.start(t, Math.random() * 2, 3.6);
+      }, delay * 1000);
+    },
     thud() {
       if (!ctx) return;
       tone({ freq: 90, to: 50, dur: 0.25, vol: 0.35 });
@@ -187,12 +219,25 @@ export function createAudio() {
   return {
     update,
     play,
-    get muted() { return muted; },
+    get muted() {
+      return muted;
+    },
     toggleMute() {
       muted = !muted;
       localStorage.setItem('poly-island-muted', muted ? '1' : '0');
-      if (master) ramp(master.gain, muted ? 0 : 0.8, 0.05);
+      if (master) ramp(master.gain, level(), 0.05);
       return muted;
+    },
+    setVolume(v) {
+      volume = v;
+      if (master) ramp(master.gain, level(), 0.05);
+    },
+    // Silence the ambient beds (e.g. while paused) without touching the volume setting.
+    setPaused(p) {
+      paused = p;
+      if (!ctx) return;
+      if (p) ctx.suspend();
+      else ctx.resume();
     },
   };
 }

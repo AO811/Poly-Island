@@ -16,6 +16,7 @@ const JUMP = 7;
 export function createPlayer({ camera, domElement, groundAt, canStand, getObstacles, onStep = () => {} }) {
   const look = new PointerLockControls(camera, domElement);
   const state = { x: 0, z: 0, y: 0, vy: 0, onGround: true, bob: 0 };
+  let headBob = true;
 
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
@@ -33,7 +34,11 @@ export function createPlayer({ camera, domElement, groundAt, canStand, getObstac
   function tryMove(nx, nz) {
     const p = { x: nx, z: nz };
     getObstacles()?.resolve(p, RADIUS);
-    if (canStand(p.x, p.z)) { state.x = p.x; state.z = p.z; return; }
+    if (canStand(p.x, p.z)) {
+      state.x = p.x;
+      state.z = p.z;
+      return;
+    }
     // Slide along the shoreline: try each axis on its own.
     if (canStand(nx, state.z)) state.x = nx;
     else if (canStand(state.x, nz)) state.z = nz;
@@ -60,7 +65,10 @@ export function createPlayer({ camera, domElement, groundAt, canStand, getObstac
 
     // Vertical: gravity, jumping, and snapping onto the ground.
     const ground = groundAt(state.x, state.z);
-    if (input.jump && state.onGround) { state.vy = JUMP; state.onGround = false; }
+    if (input.jump && state.onGround) {
+      state.vy = JUMP;
+      state.onGround = false;
+    }
     state.vy -= GRAVITY * dt;
     state.y += state.vy * dt;
     if (state.y <= ground) {
@@ -79,9 +87,20 @@ export function createPlayer({ camera, domElement, groundAt, canStand, getObstac
     const before = Math.sin(state.bob);
     state.bob += moving && state.onGround ? dt * speed * 1.6 : 0;
     if (before < 0 !== Math.sin(state.bob) < 0) onStep(); // each half bob cycle is a footfall
-    const bob = Math.sin(state.bob) * 0.06;
+    const bob = headBob ? Math.sin(state.bob) * 0.06 : 0;
     camera.position.set(state.x, state.y + EYE + bob, state.z);
   }
 
-  return { state, look, placeAt, update };
+  return {
+    state,
+    look,
+    placeAt,
+    update,
+    setHeadBob(on) {
+      headBob = on;
+    },
+    setSensitivity(s) {
+      look.pointerSpeed = s;
+    },
+  };
 }

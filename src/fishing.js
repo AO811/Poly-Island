@@ -1,21 +1,21 @@
 import * as THREE from 'three';
 import { rand } from './rng.js';
-import { heightAt } from './world.js';
+import { heightAt, getIslands } from './world.js';
 import { waveHeight } from './water.js';
 
 // Fishing spots in the shallows: ripples and circling fish show where they are.
 // Cast from the boat (stopped) or from the shore/jetty, wait for a bite, then strike.
 
-const SPOT_COUNT = 6;
+const SPOTS_PER_ISLAND = { 'Poly Island': 6, 'Far Isle': 2 };
 const REACH = 8; // how close you must be to cast
 
-const SPECIES = [
-  { name: 'Sardine', weight: 40, kg: [0.1, 0.3] },
-  { name: 'Mackerel', weight: 30, kg: [0.3, 1.2] },
-  { name: 'Sea bream', weight: 16, kg: [0.5, 2.5] },
-  { name: 'Red snapper', weight: 9, kg: [1, 6] },
-  { name: 'Bluefin tuna', weight: 4, kg: [20, 90] },
-  { name: 'Golden grouper', weight: 1, kg: [5, 25] },
+export const SPECIES = [
+  { name: 'Sardine', weight: 40, kg: [0.1, 0.3], rarity: 'Common' },
+  { name: 'Mackerel', weight: 30, kg: [0.3, 1.2], rarity: 'Common' },
+  { name: 'Sea bream', weight: 16, kg: [0.5, 2.5], rarity: 'Uncommon' },
+  { name: 'Red snapper', weight: 9, kg: [1, 6], rarity: 'Uncommon' },
+  { name: 'Bluefin tuna', weight: 4, kg: [20, 90], rarity: 'Rare' },
+  { name: 'Golden grouper', weight: 1, kg: [5, 25], rarity: 'Legendary' },
 ];
 
 function pickSpecies() {
@@ -29,17 +29,21 @@ const rippleGeo = new THREE.RingGeometry(0.9, 1.0, 20).rotateX(-Math.PI / 2);
 const fishGeo = new THREE.SphereGeometry(0.5, 6, 4).scale(0.45, 0.15, 1.2);
 const fishMat = new THREE.MeshBasicMaterial({ color: 0x0b3046, transparent: true, opacity: 0.55, depthWrite: false });
 
-function findSpot(others) {
-  for (let tries = 0; tries < 400; tries++) {
+export const formatKg = (kg) => (kg < 1 ? `${(kg * 1000).toFixed(0)} g` : `${kg.toFixed(1)} kg`);
+
+// A spot in the shallows around an island, reachable from its shore.
+function findSpot(isl, others) {
+  for (let tries = 0; tries < 600; tries++) {
     const a = rand() * Math.PI * 2;
-    const r = 50 + rand() * 45;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const r = isl.r * (0.8 + rand() * 0.8);
+    const x = isl.x + Math.cos(a) * r,
+      z = isl.z + Math.sin(a) * r;
     const h = heightAt(x, z);
-    if (h > -1.2 || h < -3.4) continue; // the shallows, reachable from shore
-    if (others.some((s) => s && Math.hypot(s.x - x, s.z - z) < 20)) continue;
-    return { x, z };
+    if (h > -1.2 || h < -3.4) continue;
+    if (others.some((s) => s && Math.hypot(s.x - x, s.z - z) < Math.min(20, isl.r * 0.5))) continue;
+    return { x, z, isl };
   }
-  return { x: 70, z: 0 };
+  return { x: isl.x + isl.r * 1.3, z: isl.z, isl };
 }
 
 export function createFishing() {
@@ -50,7 +54,10 @@ export function createFishing() {
     const g = new THREE.Group();
     g.position.set(pos.x, 0, pos.z);
     const ripples = [0, 1, 2].map((i) => {
-      const m = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+      const m = new THREE.Mesh(
+        rippleGeo,
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })
+      );
       m.userData.offset = i / 3;
       g.add(m);
       return m;
@@ -65,16 +72,31 @@ export function createFishing() {
     return { ...pos, g, ripples, fish };
   }
 
-  for (let i = 0; i < SPOT_COUNT; i++) spots.push(makeSpot(findSpot(spots)));
+  for (const isl of getIslands()) {
+    const n = SPOTS_PER_ISLAND[isl.name] ?? 1;
+    for (let i = 0; i < n; i++) spots.push(makeSpot(findSpot(isl, spots)));
+  }
 
   // Bobber and line.
   const bobber = new THREE.Group();
-  const bobTop = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe8352b }));
-  const bobBottom = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+  const bobTop = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0xe8352b })
+  );
+  const bobBottom = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 8, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0xffffff })
+  );
   bobber.add(bobTop, bobBottom);
   bobber.visible = false;
-  const lineGeo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
-  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
+  const lineGeo = new THREE.BufferGeometry().setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(new Float32Array(6), 3)
+  );
+  const line = new THREE.Line(
+    lineGeo,
+    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 })
+  );
   line.visible = false;
   line.frustumCulled = false;
   group.add(bobber, line);
@@ -84,10 +106,14 @@ export function createFishing() {
   let notify = () => {};
 
   function nearestSpot(p) {
-    let best = null, bestD = Infinity;
+    let best = null,
+      bestD = Infinity;
     for (const sp of spots) {
       const d = Math.hypot(sp.x - p.x, sp.z - p.z);
-      if (d < bestD) { best = sp; bestD = d; }
+      if (d < bestD) {
+        best = sp;
+        bestD = d;
+      }
     }
     return bestD < REACH ? best : null;
   }
@@ -116,8 +142,13 @@ export function createFishing() {
     // This spot is fished out: move it somewhere else.
     const idx = spots.indexOf(spot);
     group.remove(spot.g);
-    spots[idx] = makeSpot(findSpot(spots.filter((o) => o !== spot)));
-    notify('catch', `Caught a ${f.name}! ${kg < 1 ? (kg * 1000).toFixed(0) + ' g' : kg.toFixed(1) + ' kg'}`);
+    spots[idx] = makeSpot(
+      findSpot(
+        spot.isl,
+        spots.filter((o) => o !== spot)
+      )
+    );
+    notify('catch', `Caught a ${f.name}! ${formatKg(kg)}`, { name: f.name, kg });
   }
 
   // angler: { x, z, y, canFish } — the boat or the player. Returns what E would do, or null.
@@ -127,7 +158,14 @@ export function createFishing() {
       const spot = nearestSpot(angler);
       return spot ? { label: 'Cast a line', run: () => cast(spot) } : null;
     }
-    if (s.state === 'waiting') return { label: 'Reel in', run: () => { stop(); notify('reel'); } };
+    if (s.state === 'waiting')
+      return {
+        label: 'Reel in',
+        run: () => {
+          stop();
+          notify('reel');
+        },
+      };
     if (s.state === 'bite') return { label: 'Strike!', run: strike, urgent: true };
     return null;
   }
@@ -184,9 +222,17 @@ export function createFishing() {
     spots,
     action,
     update,
-    get caught() { return s.caught; },
-    get best() { return s.best; },
-    get busy() { return s.state !== 'idle'; },
-    onEvent(fn) { notify = fn; },
+    get caught() {
+      return s.caught;
+    },
+    get best() {
+      return s.best;
+    },
+    get busy() {
+      return s.state !== 'idle';
+    },
+    onEvent(fn) {
+      notify = fn;
+    },
   };
 }

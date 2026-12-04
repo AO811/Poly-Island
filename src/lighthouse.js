@@ -34,13 +34,20 @@ function findSite(avoidAngle) {
   let best = null;
   for (let k = 0; k < 64; k++) {
     const a = (k / 64) * Math.PI * 2;
-    const cx = Math.cos(a), sz = Math.sin(a);
+    const cx = Math.cos(a),
+      sz = Math.sin(a);
     let shore = -1;
-    for (let r = 95; r > 5; r -= 0.5) if (heightAt(cx * r, sz * r) > 0.6) { shore = r; break; }
+    for (let r = 95; r > 5; r -= 0.5)
+      if (heightAt(cx * r, sz * r) > 0.6) {
+        shore = r;
+        break;
+      }
     if (shore < 12) continue;
     for (let back = 4; back <= 14; back += 2) {
       const r = shore - back;
-      const x = cx * r, z = sz * r, h = heightAt(x, z);
+      const x = cx * r,
+        z = sz * r,
+        h = heightAt(x, z);
       if (h < 1.5 || h > 9 || slopeAt(x, z) > 0.7) continue;
       const apart = Math.abs(Math.atan2(Math.sin(a - avoidAngle), Math.cos(a - avoidAngle))); // 0..π
       const score = apart * 2 + h * 0.15 - back * 0.05;
@@ -99,7 +106,12 @@ export function createLighthouse(jettyAngle) {
 
   // Lamp room and roof.
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0xfff3c4, emissive: 0xffc04a, emissiveIntensity: 0.1, transparent: true, opacity: 0.75, flatShading: true,
+    color: 0xfff3c4,
+    emissive: 0xffc04a,
+    emissiveIntensity: 0.1,
+    transparent: true,
+    opacity: 0.75,
+    flatShading: true,
   });
   const lampRoom = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 1.5, 8), glassMat);
   lampRoom.position.y = galleryY + 0.75;
@@ -109,7 +121,12 @@ export function createLighthouse(jettyAngle) {
   knob.position.y = galleryY + 2.8;
   group.add(lampRoom, roof, knob);
 
-  group.traverse((o) => { if (o.isMesh && o !== lampRoom) { o.castShadow = true; o.receiveShadow = true; } });
+  group.traverse((o) => {
+    if (o.isMesh && o !== lampRoom) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
 
   // The lamp: a light, a glow, and two beams sweeping round.
   const lampY = galleryY + 0.75;
@@ -118,8 +135,12 @@ export function createLighthouse(jettyAngle) {
   const glow = makeGlow(0xffd27a, 7);
   glow.position.y = lampY;
   const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xffe2a0, transparent: true, opacity: 0, depthWrite: false,
-    blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    color: 0xffe2a0,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
     alphaMap: beamFade(), // bright at the lamp, fading to nothing at the far end
   });
   // A cone lying along +X with its tip at the lamp.
@@ -142,13 +163,17 @@ export function createLighthouse(jettyAngle) {
     galleryY: baseY + galleryY,
     // Standing spot on the gallery, on the landward side, looking across the island.
     galleryStart: {
-      x: site.x - out.x * 1.9, z: site.z - out.y * 1.9,
-      lookX: 0, lookZ: 0,
+      x: site.x - out.x * 1.9,
+      z: site.z - out.y * 1.9,
+      lookX: 0,
+      lookZ: 0,
     },
     // Where you end up after climbing down: just outside the door.
     doorStep: {
-      x: site.x + out.x * (BASE_RADIUS + 1.2), z: site.z + out.y * (BASE_RADIUS + 1.2),
-      lookX: site.x + out.x * 30, lookZ: site.z + out.y * 30,
+      x: site.x + out.x * (BASE_RADIUS + 1.2),
+      z: site.z + out.y * (BASE_RADIUS + 1.2),
+      lookX: site.x + out.x * 30,
+      lookZ: site.z + out.y * 30,
     },
     onGallery(x, z) {
       const d = toLocal(x, z);

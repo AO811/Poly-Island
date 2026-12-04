@@ -1,44 +1,40 @@
-import { heightAt } from './world.js';
+import { heightAt, getIslands } from './world.js';
 
-// A north-up map of the island: jetty, lighthouse, fishing spots, treasure, and you.
-// Click it (or press M) to toggle between corner and large view.
+// A north-up map. Small: a window centred on you. Large (click it or press M): the whole world,
+// with island names. Shows the jetty, lighthouse, fishing spots, treasure, the boat and you.
 
-const EXTENT = 130; // world units from the centre to the map edge
+const WORLD_HALF = 240; // world units from the centre to the edge of the painted map
+const LOCAL_HALF = 100; // how much the small map shows around you
+const RES = 360;
 
 export function createMinimap(canvas) {
   const ctx = canvas.getContext('2d');
   const base = document.createElement('canvas');
-  const RES = 200;
   base.width = base.height = RES;
   let large = false;
 
-  // Paint the terrain once per island.
+  // Paint the terrain once per world.
   function paintTerrain() {
     const g = base.getContext('2d');
     const img = g.createImageData(RES, RES);
     for (let j = 0; j < RES; j++) {
       for (let i = 0; i < RES; i++) {
-        const x = (i / RES - 0.5) * 2 * EXTENT;
-        const z = (j / RES - 0.5) * 2 * EXTENT;
+        const x = (i / RES - 0.5) * 2 * WORLD_HALF;
+        const z = (j / RES - 0.5) * 2 * WORLD_HALF;
         const h = heightAt(x, z);
         let c;
         if (h < -2.5) c = [26, 92, 150];
-        else if (h < -0.6) c = [44, 140, 180];
-        else if (h < 0) c = [90, 200, 200];
+        else if (h < -0.8) c = [44, 140, 180];
+        else if (h < 0) c = [96, 200, 196];
         else if (h < 1.2) c = [236, 214, 150];
         else if (h < 5) c = [110, 176, 74];
         else if (h < 9.5) c = [72, 132, 58];
         else if (h < 13) c = [140, 132, 120];
         else c = [245, 247, 250];
-        const k = (j * RES + i) * 4;
-        img.data.set([c[0], c[1], c[2], 255], k);
+        img.data.set([c[0], c[1], c[2], 255], (j * RES + i) * 4);
       }
     }
     g.putImageData(img, 0, 0);
-  }
-
-  function toMap(x, z, size) {
-    return [(x / EXTENT / 2 + 0.5) * size, (z / EXTENT / 2 + 0.5) * size];
   }
 
   function arrow(x, y, angle, size, fill) {
@@ -62,64 +58,118 @@ export function createMinimap(canvas) {
   // world: { jetty, lighthouse, fishing, treasure, boat, player, playMode, cameraYaw }
   function draw(world) {
     const size = canvas.clientWidth;
+    if (!size) return;
     const dpr = Math.min(window.devicePixelRatio, 2);
-    if (canvas.width !== size * dpr) { canvas.width = canvas.height = size * dpr; }
+    if (canvas.width !== Math.round(size * dpr)) canvas.width = canvas.height = Math.round(size * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Which part of the world this view shows.
+    const me = world.playMode === 'walk' ? world.player.state : world.boat.state;
+    const half = large ? WORLD_HALF : LOCAL_HALF;
+    const cx = large ? 0 : me.x,
+      cz = large ? 0 : me.z;
+    const toMap = (x, z) => [((x - cx) / half / 2 + 0.5) * size, ((z - cz) / half / 2 + 0.5) * size];
+
+    ctx.fillStyle = 'rgb(26,92,150)';
+    ctx.fillRect(0, 0, size, size);
+    const srcScale = RES / (2 * WORLD_HALF);
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(base, 0, 0, size, size);
-    const s = size / 200; // scale markers with the map size
+    ctx.drawImage(
+      base,
+      (cx - half + WORLD_HALF) * srcScale,
+      (cz - half + WORLD_HALF) * srcScale,
+      2 * half * srcScale,
+      2 * half * srcScale,
+      0,
+      0,
+      size,
+      size
+    );
+    const k = Math.max(1, size / 200); // marker scale
 
     // Jetty
-    const [jx0, jy0] = toMap(world.jetty.start.x, world.jetty.start.z, size);
-    const [jx1, jy1] = toMap(world.jetty.end.x, world.jetty.end.z, size);
+    const [jx0, jy0] = toMap(world.jetty.start.x, world.jetty.start.z);
+    const [jx1, jy1] = toMap(world.jetty.end.x, world.jetty.end.z);
     ctx.strokeStyle = '#6b4a2b';
-    ctx.lineWidth = Math.max(2.5, 3 * s);
-    ctx.beginPath(); ctx.moveTo(jx0, jy0); ctx.lineTo(jx1, jy1); ctx.stroke();
+    ctx.lineWidth = Math.max(2.5, 3 * (LOCAL_HALF / half) * k);
+    ctx.beginPath();
+    ctx.moveTo(jx0, jy0);
+    ctx.lineTo(jx1, jy1);
+    ctx.stroke();
 
     // Lighthouse
-    const [lx, ly] = toMap(world.lighthouse.x, world.lighthouse.z, size);
+    const [lx, ly] = toMap(world.lighthouse.x, world.lighthouse.z);
     ctx.fillStyle = '#c8372d';
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(lx, ly, 3.5 * Math.max(1, s), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(lx, ly, 3.5 * k, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
 
     // Fishing spots
     ctx.strokeStyle = 'rgba(255,255,255,0.85)';
     ctx.lineWidth = 1.2;
     for (const sp of world.fishing.spots) {
-      const [x, y] = toMap(sp.x, sp.z, size);
-      ctx.beginPath(); ctx.arc(x, y, 3 * Math.max(1, s), 0, Math.PI * 2); ctx.stroke();
-      ctx.beginPath(); ctx.arc(x, y, 1, 0, Math.PI * 2); ctx.stroke();
+      const [x, y] = toMap(sp.x, sp.z);
+      ctx.beginPath();
+      ctx.arc(x, y, 3 * k, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, 1, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     // Treasure: hollow until found, then filled with a tick.
     for (const it of world.treasure.items) {
-      const [x, y] = toMap(it.x, it.z, size);
-      const r = 3.5 * Math.max(1, s);
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      const [x, y] = toMap(it.x, it.z);
+      const r = 3.5 * k;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
       if (it.collected) {
-        ctx.fillStyle = '#ffd24a'; ctx.fill();
-        ctx.strokeStyle = '#5a3d00'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(x - r * 0.5, y); ctx.lineTo(x - r * 0.1, y + r * 0.45); ctx.lineTo(x + r * 0.55, y - r * 0.45); ctx.stroke();
+        ctx.fillStyle = '#ffd24a';
+        ctx.fill();
+        ctx.strokeStyle = '#5a3d00';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x - r * 0.5, y);
+        ctx.lineTo(x - r * 0.1, y + r * 0.45);
+        ctx.lineTo(x + r * 0.55, y - r * 0.45);
+        ctx.stroke();
       } else {
-        ctx.strokeStyle = 'rgba(255,210,74,0.9)'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,210,74,0.95)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+
+    // Island names on the big map.
+    if (large) {
+      ctx.font = `600 ${Math.round(11 * k)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      for (const isl of getIslands()) {
+        const [x, y] = toMap(isl.x, isl.z + isl.r + 14);
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillText(isl.name, x + 1, y + 1);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(isl.name, x, y);
       }
     }
 
     // Boat and player.
     const b = world.boat.state;
-    const [bx, by] = toMap(b.x, b.z, size);
-    arrow(bx, by, -b.heading, 6 * Math.max(1, s * 0.8), '#f3efe4');
+    const [bx, by] = toMap(b.x, b.z);
+    arrow(bx, by, -b.heading, 6 * k * 0.8, '#f3efe4');
     if (world.playMode === 'walk') {
-      const [px, py] = toMap(world.player.state.x, world.player.state.z, size);
-      arrow(px, py, world.cameraYaw, 5 * Math.max(1, s * 0.8), '#4fb0ff');
+      const [px, py] = toMap(world.player.state.x, world.player.state.z);
+      arrow(px, py, world.cameraYaw, 5 * k * 0.8, '#4fb0ff');
     }
 
     // North marker
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.font = `600 ${Math.round(10 * Math.max(1, s * 0.8))}px system-ui, sans-serif`;
+    ctx.font = `600 ${Math.round(10 * k * 0.8)}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('N', size / 2, 12 * Math.max(1, s * 0.8));
+    ctx.fillText('N', size / 2, 12 * k * 0.8);
   }
 
   function toggle() {

@@ -1,14 +1,20 @@
 import * as THREE from 'three';
-import { TERRAIN_SIZE, SEABED_Y } from './world.js';
+import { SEABED_Y } from './world.js';
+
+// The sea's current state, shared by everything that floats or wades:
+// level rises and falls with the tide; amp grows with the weather.
+export const sea = { level: 0, amp: 1 };
 
 // The same wave formula runs in JS (for floating things) and in the vertex shader.
 export function waveHeight(x, z, t) {
-  return Math.sin(x * 0.08 + t * 0.9) * 0.35 + Math.cos(z * 0.11 + t * 1.2) * 0.3;
+  return sea.level + sea.amp * (Math.sin(x * 0.08 + t * 0.9) * 0.35 + Math.cos(z * 0.11 + t * 1.2) * 0.3);
 }
 
 const WAVE_GLSL = /* glsl */ `
+  uniform float uLevel;
+  uniform float uAmp;
   float waveH(vec2 p, float t) {
-    return sin(p.x * 0.08 + t * 0.9) * 0.35 + cos(p.y * 0.11 + t * 1.2) * 0.3;
+    return uLevel + uAmp * (sin(p.x * 0.08 + t * 0.9) * 0.35 + cos(p.y * 0.11 + t * 1.2) * 0.3);
   }
 `;
 
@@ -22,13 +28,19 @@ const NOISE_GLSL = /* glsl */ `
   }
 `;
 
-export function createWater(scene) {
+// Each island has its own height texture; the shader checks which one covers a point.
+const MAX_MAPS = 2;
+
+export function createWater(scene, { segments = 200 } = {}) {
   const uniforms = {
     uTime: { value: 0 },
-    uHeightMap: { value: null },
-    uTerrainSize: { value: TERRAIN_SIZE },
+    uLevel: { value: 0 },
+    uAmp: { value: 1 },
     uSeabed: { value: SEABED_Y },
     uShallow: { value: new THREE.Color(0x4fd8d0) },
+    uMap0: { value: null },
+    uMap1: { value: null },
+    uMapRect: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, // centre x, z, size, enabled
     // Set every frame by the sky: what the water reflects.
     uSkyColor: { value: new THREE.Color(0x8fd3ff) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -37,28 +49,41 @@ export function createWater(scene) {
 
   // A normal lit material, extended: lighting, shadows and fog all keep working.
   const material = new THREE.MeshStandardMaterial({
-    color: 0x2a8fd0, transparent: true, opacity: 0.8,
-    flatShading: true, roughness: 0.3, metalness: 0.1,
+    color: 0x2a8fd0,
+    transparent: true,
+    opacity: 0.8,
+    flatShading: true,
+    roughness: 0.3,
+    metalness: 0.1,
   });
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
 
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>
+      .replace(
+        '#include <common>',
+        `#include <common>
         uniform float uTime;
         varying vec3 vWaterWorld;
-        ${WAVE_GLSL}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${WAVE_GLSL}`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
         vec4 waterWorld0 = modelMatrix * vec4(transformed, 1.0);
         transformed.y += waveH(waterWorld0.xz, uTime);
-        vWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+        vWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
 
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
+      .replace(
+        '#include <common>',
+        `#include <common>
         uniform float uTime;
-        uniform sampler2D uHeightMap;
-        uniform float uTerrainSize;
+        uniform sampler2D uMap0;
+        uniform sampler2D uMap1;
+        uniform vec4 uMapRect[${MAX_MAPS}];
         uniform float uSeabed;
         uniform vec3 uShallow;
         uniform vec3 uSkyColor;
@@ -66,12 +91,19 @@ export function createWater(scene) {
         uniform vec3 uSunColor;
         varying vec3 vWaterWorld;
         ${NOISE_GLSL}
+        bool inRect(vec2 uv) { return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))); }
         float terrainH(vec2 xz) {
-          vec2 uv = xz / uTerrainSize + 0.5;
-          if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return uSeabed;
-          return texture2D(uHeightMap, uv).r;
-        }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
+          float h = uSeabed;
+          vec2 uv0 = (xz - uMapRect[0].xy) / uMapRect[0].z + 0.5;
+          if (uMapRect[0].w > 0.5 && inRect(uv0)) h = max(h, texture2D(uMap0, uv0).r);
+          vec2 uv1 = (xz - uMapRect[1].xy) / uMapRect[1].z + 0.5;
+          if (uMapRect[1].w > 0.5 && inRect(uv1)) h = max(h, texture2D(uMap1, uv1).r);
+          return h;
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
         float depth = vWaterWorld.y - terrainH(vWaterWorld.xz);
 
         // Shallow water turns turquoise and clearer.
@@ -86,8 +118,11 @@ export function createWater(scene) {
         float foam = clamp(edge + stripes * 0.75, 0.0, 1.0);
 
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), foam);
-        diffuseColor.a = mix(diffuseColor.a * (1.0 - shallow * 0.25), 0.95, foam);`)
-      .replace('#include <opaque_fragment>', `
+        diffuseColor.a = mix(diffuseColor.a * (1.0 - shallow * 0.25), 0.95, foam);`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `
         // Reflections: at grazing angles water mirrors the sky (Fresnel), and the
         // sun leaves a sharp glint. This is what makes distant water read as sea.
         vec3 wN = normalize(cross(dFdx(vWaterWorld), dFdy(vWaterWorld)));
@@ -98,22 +133,35 @@ export function createWater(scene) {
         float glint = pow(max(dot(reflect(-wV, wN), uSunDir), 0.0), 180.0);
         outgoingLight += uSunColor * glint * 1.5 * (1.0 - foam);
         diffuseColor.a = mix(diffuseColor.a, 1.0, fresnel);
-        #include <opaque_fragment>`);
+        #include <opaque_fragment>`
+      );
   };
 
-  const geo = new THREE.PlaneGeometry(600, 600, 200, 200).rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, material);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(600, 600, segments, segments).rotateX(-Math.PI / 2), material);
   mesh.receiveShadow = true;
+  mesh.frustumCulled = false; // displaced in the shader, so its bounds aren't reliable
   scene.add(mesh);
 
   return {
     mesh,
-    setHeightMap(tex) {
-      uniforms.uHeightMap.value?.dispose();
-      uniforms.uHeightMap.value = tex;
+    // maps: [{ texture, x, z, size }] — one per island, at most MAX_MAPS.
+    setHeightMaps(maps) {
+      for (let i = 0; i < MAX_MAPS; i++) {
+        const key = `uMap${i}`;
+        uniforms[key].value?.dispose();
+        const m = maps[i];
+        uniforms[key].value = m ? m.texture : null;
+        uniforms.uMapRect.value[i].set(m ? m.x : 0, m ? m.z : 0, m ? m.size : 1, m ? 1 : 0);
+      }
+    },
+    setDetail(segs) {
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.PlaneGeometry(600, 600, segs, segs).rotateX(-Math.PI / 2);
     },
     update(t) {
       uniforms.uTime.value = t;
+      uniforms.uLevel.value = sea.level;
+      uniforms.uAmp.value = sea.amp;
     },
     // skyColor: horizon colour; sunDir: unit vector to the sun (or moon); sunColor: glint colour * strength
     setSky(skyColor, sunDir, sunColor) {

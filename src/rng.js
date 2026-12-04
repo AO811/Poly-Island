@@ -5,7 +5,7 @@
 let state = 1;
 
 export function setSeed(seed) {
-  state = (seed >>> 0) || 1;
+  state = seed >>> 0 || 1;
 }
 
 // mulberry32: tiny, fast, good enough for scattering trees.
