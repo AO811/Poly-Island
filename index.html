@@ -2,23 +2,30 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="description" content="Sail, explore and hunt for treasure on a procedurally generated low-poly island, built with three.js." />
     <title>Poly Island</title>
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
-      body { font: 14px system-ui, sans-serif; color: #fff; }
-      canvas { display: block; }
+      body {
+        font: 14px system-ui, sans-serif; color: #fff;
+        -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+      }
+      canvas { display: block; touch-action: none; }
       [hidden] { display: none !important; }
       .glass {
         background: rgba(0, 0, 0, 0.45); border-radius: 10px;
-        backdrop-filter: blur(6px);
+        backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
       }
 
-      #ui { position: fixed; top: 16px; left: 16px; display: flex; gap: 8px; }
+      #ui {
+        position: fixed; top: 16px; left: 16px; right: 300px;
+        display: flex; flex-wrap: wrap; gap: 8px;
+      }
       #ui button {
         font: inherit; padding: 8px 14px; border: 0; border-radius: 8px;
         background: rgba(0, 0, 0, 0.45); color: #fff; cursor: pointer;
-        backdrop-filter: blur(6px);
+        backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
       }
       #ui button:hover { background: rgba(0, 0, 0, 0.65); }
 
@@ -36,11 +43,26 @@
       }
       #stats { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
       #treasure-text { color: #ffd76a; font-weight: 600; }
+      #fish-text { color: #9fe3ff; }
+      #seed-text { color: rgba(255, 255, 255, 0.6); font-size: 12px; }
+
+      #minimap {
+        position: fixed; right: 16px; top: 128px; width: 170px; height: 170px;
+        border-radius: 12px; border: 2px solid rgba(255, 255, 255, 0.5);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); cursor: zoom-in;
+        transition: width 0.2s, height 0.2s;
+      }
+      #minimap.large {
+        width: min(78vmin, 620px); height: min(78vmin, 620px);
+        top: 50%; right: 50%; transform: translate(50%, -50%); cursor: zoom-out;
+      }
 
       #prompt {
         position: fixed; bottom: 52px; left: 50%; transform: translateX(-50%);
-        padding: 8px 14px; font-size: 15px;
+        padding: 8px 14px; font-size: 15px; cursor: pointer;
       }
+      #prompt.urgent { background: rgba(200, 60, 40, 0.8); animation: pulse 0.3s ease-in-out infinite alternate; }
+      @keyframes pulse { to { transform: translateX(-50%) scale(1.08); } }
       kbd {
         display: inline-block; padding: 1px 7px; margin-right: 6px; border-radius: 4px;
         background: #fff; color: #222; font: 600 13px system-ui, sans-serif;
@@ -49,6 +71,7 @@
         position: fixed; top: 22%; left: 50%; transform: translate(-50%, -10px);
         padding: 10px 18px; font-size: 18px; font-weight: 600; color: #ffd76a;
         opacity: 0; transition: opacity 0.3s, transform 0.3s; pointer-events: none;
+        max-width: 80vw; text-align: center; overflow-wrap: anywhere;
       }
       #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
@@ -65,13 +88,45 @@
         font-size: 12px; color: rgba(255, 255, 255, 0.8); white-space: nowrap;
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
       }
+
+      /* ---- touch controls (shown after the first touch) ---- */
+      #stick {
+        position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px;
+        border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.5);
+        background: rgba(0, 0, 0, 0.2); pointer-events: none;
+      }
+      #stick-knob {
+        position: absolute; left: 30px; top: 30px; width: 50px; height: 50px;
+        border-radius: 50%; background: rgba(255, 255, 255, 0.6);
+      }
+      #jump-btn {
+        position: fixed; right: 28px; bottom: 110px; width: 72px; height: 72px;
+        border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.6);
+        background: rgba(0, 0, 0, 0.35); color: #fff; font: 600 14px system-ui, sans-serif;
+      }
+      body:not(.touch) #jump-btn { display: none; }
+      body.touch #hint, body.touch #crosshair { display: none; }
+      body.touch #prompt { bottom: 28px; padding: 14px 22px; font-size: 18px; }
+      body.touch #prompt kbd, body.touch .key { display: none; }
+
+      @media (max-width: 720px) {
+        #ui { right: 16px; top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); justify-content: center; width: max-content; max-width: 92vw; }
+        body.touch #prompt { bottom: 92px; }
+        #ui button { padding: 6px 10px; font-size: 12px; }
+        #hud { top: 10px; right: 10px; padding: 8px 10px; font-size: 12px; }
+        #compass { width: 34px; height: 34px; }
+        #minimap:not(.large) { width: 110px; height: 110px; top: auto; right: 10px; bottom: 150px; }
+        #hint { display: none; }
+      }
     </style>
   </head>
   <body>
     <div id="ui">
       <button id="regen">New island</button>
+      <button id="share" title="Copy a link to this exact island">Share island</button>
       <button id="cycle">Pause time</button>
       <button id="camera">Free camera (C)</button>
+      <button id="mute">Sound on (N)</button>
     </div>
 
     <div id="hud" class="glass">
@@ -80,14 +135,20 @@
         <div id="wind-text"></div>
         <div id="sail-text"></div>
         <div id="treasure-text"></div>
+        <div id="fish-text"></div>
+        <div id="seed-text"></div>
       </div>
     </div>
+    <canvas id="minimap" title="Map (M)"></canvas>
 
     <div id="prompt" class="glass" hidden></div>
     <div id="toast" class="glass"></div>
     <div id="crosshair" hidden></div>
     <div id="lock-hint" class="glass" hidden>Click to look around</div>
     <div id="hint"></div>
+
+    <div id="stick" hidden><div id="stick-knob"></div></div>
+    <button id="jump-btn" hidden>Jump</button>
 
     <script type="module" src="/src/main.js"></script>
   </body>

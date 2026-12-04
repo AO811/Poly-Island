@@ -12,7 +12,8 @@ const JUMP = 7;
 
 // groundAt(x, z) -> height to stand on; canStand(x, z) -> false for deep water, etc.
 // obstacles.resolve(p, r) pushes p out of trees and rocks.
-export function createPlayer({ camera, domElement, groundAt, canStand, getObstacles }) {
+// onStep() fires on each footfall (and on landing), for footstep sounds.
+export function createPlayer({ camera, domElement, groundAt, canStand, getObstacles, onStep = () => {} }) {
   const look = new PointerLockControls(camera, domElement);
   const state = { x: 0, z: 0, y: 0, vy: 0, onGround: true, bob: 0 };
 
@@ -63,18 +64,21 @@ export function createPlayer({ camera, domElement, groundAt, canStand, getObstac
     state.vy -= GRAVITY * dt;
     state.y += state.vy * dt;
     if (state.y <= ground) {
-      // Walking downhill: stick to the ground rather than floating off it.
+      if (!state.onGround && state.vy < -4) onStep(); // landing from a jump
       state.y = ground;
       state.vy = 0;
       state.onGround = true;
     } else if (state.onGround && state.y - ground < 0.6 && state.vy <= 0) {
+      // Walking downhill: stick to the ground rather than floating off it.
       state.y = ground;
       state.vy = 0;
     } else {
       state.onGround = false;
     }
 
+    const before = Math.sin(state.bob);
     state.bob += moving && state.onGround ? dt * speed * 1.6 : 0;
+    if (before < 0 !== Math.sin(state.bob) < 0) onStep(); // each half bob cycle is a footfall
     const bob = Math.sin(state.bob) * 0.06;
     camera.position.set(state.x, state.y + EYE + bob, state.z);
   }

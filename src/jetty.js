@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { rand } from './rng.js';
 import { heightAt } from './world.js';
+import { makeLantern } from './lantern.js';
 
 // A wooden jetty running from a beach out into deep enough water to moor the boat.
 
@@ -53,8 +55,8 @@ export function createJetty() {
 
   for (let u = 0.25; u < len; u += 0.5) {
     const p = new THREE.Mesh(plankGeo, plankMat);
-    p.position.set(u, DECK_Y - 0.07 + (Math.random() - 0.5) * 0.03, 0);
-    p.rotation.y = (Math.random() - 0.5) * 0.04;
+    p.position.set(u, DECK_Y - 0.07 + (rand() - 0.5) * 0.03, 0);
+    p.rotation.y = (rand() - 0.5) * 0.04;
     group.add(p);
   }
   for (let u = 0.5; u <= len; u += 3) {
@@ -68,7 +70,18 @@ export function createJetty() {
       group.add(post);
     }
   }
+  // Lamp post at the end, on the side away from the berth.
+  const lampPost = new THREE.Mesh(postGeo, postMat);
+  lampPost.scale.y = 2.4;
+  lampPost.position.set(len - 0.3, DECK_Y + 1.2, -WIDTH / 2 + 0.15);
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.7), postMat);
+  arm.position.set(len - 0.3, DECK_Y + 2.3, -WIDTH / 2 + 0.45);
+  group.add(lampPost, arm);
   group.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+
+  const lantern = makeLantern({ range: 18, power: 12 });
+  lantern.group.position.set(len - 0.3, DECK_Y + 2.0, -WIDTH / 2 + 0.75);
+  group.add(lantern.group);
 
   // World <-> jetty-local helpers. u runs along the jetty, v across it.
   const toLocal = (x, z) => {
@@ -93,5 +106,8 @@ export function createJetty() {
   // Facing back towards the island from the landing.
   landing.lookAt = toWorld(len - 10, 0);
 
-  return { group, contains, berth, landing, deckY: DECK_Y };
+  return {
+    group, angle, contains, berth, landing, deckY: DECK_Y, setNight: lantern.setNight,
+    start: toWorld(0, 0), end: toWorld(len, 0), // for the map
+  };
 }

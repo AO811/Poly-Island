@@ -29,6 +29,10 @@ export function createWater(scene) {
     uTerrainSize: { value: TERRAIN_SIZE },
     uSeabed: { value: SEABED_Y },
     uShallow: { value: new THREE.Color(0x4fd8d0) },
+    // Set every frame by the sky: what the water reflects.
+    uSkyColor: { value: new THREE.Color(0x8fd3ff) },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uSunColor: { value: new THREE.Color(0xffffff) },
   };
 
   // A normal lit material, extended: lighting, shadows and fog all keep working.
@@ -57,6 +61,9 @@ export function createWater(scene) {
         uniform float uTerrainSize;
         uniform float uSeabed;
         uniform vec3 uShallow;
+        uniform vec3 uSkyColor;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
         varying vec3 vWaterWorld;
         ${NOISE_GLSL}
         float terrainH(vec2 xz) {
@@ -79,7 +86,19 @@ export function createWater(scene) {
         float foam = clamp(edge + stripes * 0.75, 0.0, 1.0);
 
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), foam);
-        diffuseColor.a = mix(diffuseColor.a * (1.0 - shallow * 0.25), 0.95, foam);`);
+        diffuseColor.a = mix(diffuseColor.a * (1.0 - shallow * 0.25), 0.95, foam);`)
+      .replace('#include <opaque_fragment>', `
+        // Reflections: at grazing angles water mirrors the sky (Fresnel), and the
+        // sun leaves a sharp glint. This is what makes distant water read as sea.
+        vec3 wN = normalize(cross(dFdx(vWaterWorld), dFdy(vWaterWorld)));
+        if (wN.y < 0.0) wN = -wN;
+        vec3 wV = normalize(cameraPosition - vWaterWorld);
+        float fresnel = pow(1.0 - max(dot(wV, wN), 0.0), 4.0) * (1.0 - foam);
+        outgoingLight = mix(outgoingLight, uSkyColor, fresnel * 0.75);
+        float glint = pow(max(dot(reflect(-wV, wN), uSunDir), 0.0), 180.0);
+        outgoingLight += uSunColor * glint * 1.5 * (1.0 - foam);
+        diffuseColor.a = mix(diffuseColor.a, 1.0, fresnel);
+        #include <opaque_fragment>`);
   };
 
   const geo = new THREE.PlaneGeometry(600, 600, 200, 200).rotateX(-Math.PI / 2);
@@ -95,6 +114,12 @@ export function createWater(scene) {
     },
     update(t) {
       uniforms.uTime.value = t;
+    },
+    // skyColor: horizon colour; sunDir: unit vector to the sun (or moon); sunColor: glint colour * strength
+    setSky(skyColor, sunDir, sunColor) {
+      uniforms.uSkyColor.value.copy(skyColor);
+      uniforms.uSunDir.value.copy(sunDir);
+      uniforms.uSunColor.value.copy(sunColor);
     },
   };
 }

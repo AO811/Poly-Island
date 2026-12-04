@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { rand } from './rng.js';
 import { heightAt, ISLAND_RADIUS } from './world.js';
 import { waveHeight } from './water.js';
+import { makeGlow } from './lantern.js';
 
 // Chests hidden on land (collect on foot) and crates floating at sea (collect by boat).
 
@@ -17,6 +19,7 @@ const chestBody = new THREE.BoxGeometry(1.2, 0.7, 0.8);
 const chestLid = new THREE.CylinderGeometry(0.4, 0.4, 1.2, 6, 1, false, 0, Math.PI).rotateZ(Math.PI / 2);
 const band = new THREE.BoxGeometry(0.12, 0.75, 0.84);
 const crateGeo = new THREE.BoxGeometry(1.3, 1.0, 1.3);
+const crateBandGeo = new THREE.BoxGeometry(1.34, 0.14, 1.34);
 const coinGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.08, 10).rotateX(Math.PI / 2);
 const beamGeo = new THREE.CylinderGeometry(0.5, 0.5, 30, 8, 1, true).translate(0, 15, 0);
 
@@ -39,7 +42,7 @@ function makeCrate() {
   const g = new THREE.Group();
   const c = new THREE.Mesh(crateGeo, wood);
   c.position.y = 0.2;
-  const b = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.14, 1.34), gold);
+  const b = new THREE.Mesh(crateBandGeo, gold);
   b.position.y = 0.45;
   g.add(c, b);
   return g;
@@ -49,9 +52,12 @@ function decorate(g) {
   const coin = new THREE.Mesh(coinGeo, gold);
   coin.position.y = 2;
   const beam = new THREE.Mesh(beamGeo, beamMat);
-  g.add(coin, beam);
+  const glow = makeGlow(0xffc94a, 4);
+  glow.position.y = 2;
+  g.add(coin, beam, glow);
   g.traverse((o) => { if (o.isMesh && o !== beam) o.castShadow = true; });
   g.userData.coin = coin;
+  g.userData.glow = glow;
   return g;
 }
 
@@ -61,22 +67,22 @@ export function createTreasure(isClear) {
   const items = [];
 
   for (let tries = 0; items.length < LAND_CHESTS && tries < 5000; tries++) {
-    const a = Math.random() * Math.PI * 2;
-    const r = Math.sqrt(Math.random()) * ISLAND_RADIUS;
+    const a = rand() * Math.PI * 2;
+    const r = Math.sqrt(rand()) * ISLAND_RADIUS;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const h = heightAt(x, z);
     if (h < 0.4 || h > 12 || !isClear(x, z)) continue;
     if (items.some((it) => Math.hypot(it.x - x, it.z - z) < 15)) continue; // spread them out
     const obj = decorate(makeChest());
     obj.position.set(x, h - 0.05, z);
-    obj.rotation.y = Math.random() * Math.PI * 2;
+    obj.rotation.y = rand() * Math.PI * 2;
     group.add(obj);
     items.push({ obj, x, z, sea: false, collected: false, fade: 0 });
   }
 
   for (let tries = 0; items.filter((i) => i.sea).length < SEA_CRATES && tries < 5000; tries++) {
-    const a = Math.random() * Math.PI * 2;
-    const r = 75 + Math.random() * 90;
+    const a = rand() * Math.PI * 2;
+    const r = 75 + rand() * 45; // keep crates inside the minimap
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (heightAt(x, z) > -2.2) continue;
     if (items.some((it) => Math.hypot(it.x - x, it.z - z) < 25)) continue;
@@ -120,9 +126,18 @@ export function createTreasure(isClear) {
     return picked;
   }
 
+  // Brighter beams and a glow around each coin after dark, so they're findable at night.
+  function setNight(n) {
+    beamMat.opacity = 0.18 + 0.12 * n;
+    gold.emissiveIntensity = 1 + 2 * n;
+    for (const it of items) it.obj.userData.glow.material.opacity = 0.15 + 0.75 * n;
+  }
+
   return {
     group,
     update,
+    setNight,
+    items,
     get found() { return found; },
     total,
   };

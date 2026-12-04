@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ImprovedNoise } from 'three/examples/jsm/math/ImprovedNoise.js';
+import { rand, setSeed } from './rng.js';
 
 // Terrain shape, colours and the height function everything else samples.
 
@@ -8,10 +9,12 @@ export const TERRAIN_SIZE = 170; // the terrain mesh spans ±85 on X and Z
 export const SEABED_Y = -3.55; // where the terrain flattens out to, offshore
 
 const noise = new ImprovedNoise();
-let seed = Math.random() * 1000;
+let offset = 0; // where in the (fixed) noise field this island is sampled from
 
-export function newSeed() {
-  seed = Math.random() * 1000;
+// Start a new island. Call before building anything else for it.
+export function useSeed(seed) {
+  setSeed(seed);
+  offset = rand() * 1000;
 }
 
 export const smoothstep = (a, b, x) => {
@@ -23,7 +26,7 @@ export function heightAt(x, z) {
   const d = Math.hypot(x, z) / ISLAND_RADIUS;
   let n = 0, amp = 1, freq = 0.035;
   for (let i = 0; i < 4; i++) {
-    n += noise.noise(x * freq + seed, z * freq + seed, seed * 0.5) * amp;
+    n += noise.noise(x * freq + offset, z * freq + offset, offset * 0.5) * amp;
     amp *= 0.5;
     freq *= 2;
   }
@@ -71,7 +74,7 @@ export function buildTerrain() {
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i += 3) {
     const avg = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
-    c.copy(colorForHeight(avg)).offsetHSL(0, 0, (Math.random() - 0.5) * 0.04);
+    c.copy(colorForHeight(avg)).offsetHSL(0, 0, (rand() - 0.5) * 0.04);
     for (let k = 0; k < 3; k++) colors.set([c.r, c.g, c.b], (i + k) * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));

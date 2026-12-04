@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rand } from './rng.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightAt, slopeAt, ISLAND_RADIUS } from './world.js';
 
@@ -68,8 +69,45 @@ function rockGeometry() {
 }
 
 const GEOMETRIES = { pine: pineGeometry(), palm: palmGeometry(), rock: rockGeometry() };
-const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
-propMat.side = THREE.DoubleSide; // palm leaves are flat
+
+// ---- Swaying in the wind ----
+// Shared by every tree; main.js updates them each frame from the same wind the boat feels.
+export const swayUniforms = {
+  uTime: { value: 0 },
+  uWind: { value: new THREE.Vector2() }, // direction the wind blows towards, scaled by strength
+};
+
+// Bend each vertex after the instance transform, so the push is in world space
+// (every tree leans the same way) while the height used is the tree's own.
+function addSway(material) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, swayUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform float uTime;
+        uniform vec2 uWind;`)
+      .replace('#include <project_vertex>', `
+        vec4 mvPosition = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          mvPosition = instanceMatrix * mvPosition;
+        #endif
+        float bendH = max(transformed.y - 0.6, 0.0);   // trunk base stays put
+        float phase = mvPosition.x * 0.21 + mvPosition.z * 0.17; // neighbours out of step
+        float gust = 0.65 + 0.35 * sin(uTime * 1.3 + phase);
+        float flutter = sin(uTime * 4.0 + phase * 3.0 + transformed.y) * 0.25;
+        mvPosition.xz += uWind * bendH * bendH * 0.012 * (gust + flutter * 0.3);
+        mvPosition = modelViewMatrix * mvPosition;
+        gl_Position = projectionMatrix * mvPosition;`);
+  };
+  return material;
+}
+
+const treeMat = addSway(new THREE.MeshStandardMaterial({
+  vertexColors: true, flatShading: true, roughness: 0.9, side: THREE.DoubleSide, // palm leaves are flat
+}));
+// Shadows are drawn with a separate depth material: give it the same sway so they move too.
+const treeDepthMat = addSway(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
+const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 });
 
 // Simple spatial hash so walkers can bump into trunks cheaply.
 class Obstacles {
@@ -104,13 +142,15 @@ class Obstacles {
 }
 
 function randomIslandPoint() {
-  const a = Math.random() * Math.PI * 2;
-  const r = Math.sqrt(Math.random()) * ISLAND_RADIUS;
+  const a = rand() * Math.PI * 2;
+  const r = Math.sqrt(rand()) * ISLAND_RADIUS;
   return [Math.cos(a) * r, Math.sin(a) * r];
 }
 
 function instanced(kind, placements) {
-  const mesh = new THREE.InstancedMesh(GEOMETRIES[kind], propMat, placements.length);
+  const sways = kind !== 'rock';
+  const mesh = new THREE.InstancedMesh(GEOMETRIES[kind], sways ? treeMat : rockMat, placements.length);
+  if (sways) mesh.customDepthMaterial = treeDepthMat;
   const mat = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
@@ -122,8 +162,8 @@ function instanced(kind, placements) {
     if (p.tilt) q.multiply(new THREE.Quaternion().setFromEuler(p.tilt));
     mat.compose(pos.set(p.x, p.y, p.z), q, scl.set(p.sx, p.sy, p.sz));
     mesh.setMatrixAt(i, mat);
-    const v = 0.85 + Math.random() * 0.25;
-    mesh.setColorAt(i, col.setRGB(v, v + (Math.random() - 0.5) * 0.12, v));
+    const v = 0.85 + rand() * 0.25;
+    mesh.setColorAt(i, col.setRGB(v, v + (rand() - 0.5) * 0.12, v));
   });
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -148,21 +188,21 @@ export function scatterProps(avoid = () => false) {
 
   place(pines, PINE_COUNT, (h, x, z) => h > 1.5 && h < 10 && slopeAt(x, z) < 1.0,
     (x, h, z) => {
-      const s = 0.6 + Math.random() * 0.7;
-      return { x, y: h - 0.1, z, rot: Math.random() * 6.3, sx: s, sy: s * (0.85 + Math.random() * 0.3), sz: s, radius: 0.35 * s };
+      const s = 0.6 + rand() * 0.7;
+      return { x, y: h - 0.1, z, rot: rand() * 6.3, sx: s, sy: s * (0.85 + rand() * 0.3), sz: s, radius: 0.35 * s };
     }, PINE_COUNT * 12);
 
   place(palms, PALM_COUNT, (h) => h > 0.3 && h < 1.6,
     (x, h, z) => {
-      const s = 0.8 + Math.random() * 0.5;
-      return { x, y: h - 0.1, z, rot: Math.random() * 6.3, sx: s, sy: s, sz: s, radius: 0.25 * s };
+      const s = 0.8 + rand() * 0.5;
+      return { x, y: h - 0.1, z, rot: rand() * 6.3, sx: s, sy: s, sz: s, radius: 0.25 * s };
     }, PALM_COUNT * 40);
 
   place(rocks, ROCK_COUNT, (h) => h > -0.5 && h < 13,
     (x, h, z) => ({
-      x, y: h - 0.1, z, rot: Math.random() * 6.3,
-      tilt: new THREE.Euler(Math.random() * 3, 0, Math.random() * 3),
-      sx: 0.5 + Math.random(), sy: 0.4 + Math.random() * 0.6, sz: 0.5 + Math.random(), radius: 0.8,
+      x, y: h - 0.1, z, rot: rand() * 6.3,
+      tilt: new THREE.Euler(rand() * 3, 0, rand() * 3),
+      sx: 0.5 + rand(), sy: 0.4 + rand() * 0.6, sz: 0.5 + rand(), radius: 0.8,
     }), ROCK_COUNT * 10);
 
   const group = new THREE.Group();

@@ -1,4 +1,5 @@
 ﻿import * as THREE from 'three';
+import { makeLantern } from './lantern.js';
 
 // A small low-poly sailboat. Local forward is -Z, stern is +Z.
 function buildBoatMesh() {
@@ -72,11 +73,21 @@ function buildBoatMesh() {
   );
   flag.add(cloth);
 
+  // Stern lantern on a short pole.
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.4, 4), woodMat);
+  pole.position.set(0.55, 1.2, 1.7);
+  boat.add(pole);
+
   boat.traverse((o) => {
     if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
   });
 
-  return { boat, rig, flag };
+  const lantern = makeLantern({ range: 14, power: 8 });
+  lantern.group.scale.setScalar(0.8);
+  lantern.group.position.set(0.55, 2.0, 1.7);
+  boat.add(lantern.group);
+
+  return { boat, rig, flag, lantern };
 }
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -104,7 +115,7 @@ function pointOfSail(deg) {
 
 // isBlocked(x, z) -> true for land, the jetty, or anything else the hull can't pass.
 export function createBoat({ scene, isBlocked, waveHeight }) {
-  const { boat, rig, flag } = buildBoatMesh();
+  const { boat, rig, flag, lantern } = buildBoatMesh();
   scene.add(boat);
 
   const state = {
@@ -238,5 +249,5 @@ export function createBoat({ scene, isBlocked, waveHeight }) {
     }
   }
 
-  return { object: boat, state, update, moorAt, anchor };
+  return { object: boat, state, update, moorAt, anchor, setNight: lantern.setNight };
 }
