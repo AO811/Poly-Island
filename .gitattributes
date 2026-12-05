@@ -1,0 +1,5 @@
+# Unix line endings in every checkout, on every OS, so Prettier's check passes on Windows
+# too (Prettier expects LF, and core.autocrlf would otherwise write CRLF).
+* text=auto eol=lf
+*.jpg binary
+*.png binary
