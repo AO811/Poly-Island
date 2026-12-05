@@ -7,7 +7,7 @@ const WORLD_HALF = 240; // world units from the centre to the edge of the painte
 const LOCAL_HALF = 100; // how much the small map shows around you
 const RES = 360;
 
-export function createMinimap(canvas) {
+export function createMinimap(canvas, legend) {
   const ctx = canvas.getContext('2d');
   const base = document.createElement('canvas');
   base.width = base.height = RES;
@@ -195,8 +195,16 @@ export function createMinimap(canvas) {
   function toggle() {
     large = !large;
     canvas.classList.toggle('large', large);
+    canvas.setAttribute('aria-pressed', String(large));
+    canvas.setAttribute('aria-label', large ? 'Map. Activate to shrink.' : 'Map. Activate to enlarge.');
+    legend.hidden = !large;
   }
   canvas.addEventListener('click', toggle);
+  canvas.addEventListener('keydown', (event) => {
+    if (event.code !== 'Enter' && event.code !== 'Space') return;
+    event.preventDefault();
+    toggle();
+  });
 
   return { paintTerrain, draw, toggle };
 }

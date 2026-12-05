@@ -88,6 +88,7 @@ const env = createEnvironment(scene, {
   rainCount: quality.rain,
   onThunder: (delay, strength) => audio.play.thunder(delay, strength),
 });
+let lastWeatherLabel = env.label;
 // ---------- World, boat, player ----------
 let world = null; // everything built from the current seed (see generate.js)
 const rules = createRules(() => world);
@@ -138,6 +139,45 @@ const ui = {
   camBtn: document.getElementById('camera'),
   jumpBtn: document.getElementById('jump-btn'),
 };
+const orientationGate = document.getElementById('orientation-gate');
+const orientationRetry = document.getElementById('orientation-retry');
+const orientationContinue = document.getElementById('orientation-continue');
+let orientationStartPending = false;
+
+function isPortraitTouch() {
+  return touch.enabled && window.matchMedia('(orientation: portrait)').matches;
+}
+
+async function requestLandscape() {
+  if (!isPortraitTouch()) return true;
+  const orientation = window.screen.orientation;
+  if (!orientation || typeof orientation.lock !== 'function') return false;
+
+  let enteredFullscreen = false;
+  if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+    try {
+      await document.documentElement.requestFullscreen();
+      enteredFullscreen = true;
+    } catch {
+      // Some browsers allow the orientation request without fullscreen.
+    }
+  }
+
+  try {
+    await orientation.lock('landscape');
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    return !isPortraitTouch();
+  } catch {
+    if (enteredFullscreen && document.fullscreenElement && document.exitFullscreen) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // The rotate prompt remains available if fullscreen cannot be exited.
+      }
+    }
+    return !isPortraitTouch();
+  }
+}
 
 function releaseMouse() {
   if (!player.look.isLocked) return;
@@ -352,10 +392,77 @@ function applyModeEnvironment(seed) {
   else if (params.get('tide')) env.setTide({ low: -1, high: 1 }[params.get('tide')] ?? Number(params.get('tide')));
 }
 
+function launchGameplay() {
+  orientationStartPending = false;
+  orientationGate.hidden = true;
+  paused = false;
+  document.body.classList.remove('paused');
+  audio.setPaused(false);
+  resetRunClock();
+  applyModeEnvironment(world.seed);
+  lastWeatherLabel = env.label;
+  setMode('sail');
+  const messages = {
+    explore: 'Discover the lighthouse, the Far Isle and its cairn. Take your time.',
+    'treasure-hunt': hunt.done
+      ? 'You found everything here. Explore, fish, or try another island.'
+      : 'Find all the treasure! The clock starts when you move.',
+    'storm-run': 'Find every treasure in the storm. The clock starts when you move.',
+    'fishing-trip': 'Catch five fish to complete your trip.',
+    'daily-challenge': `Today's rule: ${getDailyRule(world.seed).label}. Find every treasure!`,
+  };
+  hud.toast(messages[gameMode], 4);
+}
+
+async function startGameplay() {
+  if (isPortraitTouch() && !(await requestLandscape()) && isPortraitTouch()) {
+    orientationStartPending = true;
+    orientationGate.hidden = false;
+    paused = true;
+    document.body.classList.add('paused');
+    audio.setPaused(true);
+    orientationRetry.focus();
+    return;
+  }
+  launchGameplay();
+}
+
+orientationRetry.addEventListener('click', async () => {
+  if ((await requestLandscape()) || !isPortraitTouch()) launchGameplay();
+  else orientationRetry.focus();
+});
+orientationContinue.addEventListener('click', launchGameplay);
+orientationGate.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    launchGameplay();
+    return;
+  }
+  if (event.code !== 'Tab') return;
+  const buttons = orientationGate.querySelectorAll('button:not([disabled])');
+  const first = buttons[0];
+  const last = buttons[buttons.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+function finishLandscapeStart() {
+  if (orientationStartPending && !isPortraitTouch()) launchGameplay();
+}
+window.addEventListener('orientationchange', finishLandscapeStart);
+window.screen.orientation?.addEventListener?.('change', finishLandscapeStart);
+window.matchMedia('(orientation: portrait)').addEventListener?.('change', finishLandscapeStart);
+
 function changeGameMode(nextMode) {
   const next = normalizeGameMode(nextMode);
   if (next === gameMode) {
     menus.setGameMode(next, world?.seed);
+    if (menus.startOpen) menus.updateStartDetails({ seed: world.seed, best: hunt.best, challenge: hunt.challenge });
     return;
   }
 
@@ -371,6 +478,7 @@ function changeGameMode(nextMode) {
   resetRunClock();
   applyModeEnvironment(seed);
   setModeChallenge(seed);
+  if (menus.startOpen) menus.updateStartDetails({ seed, best: hunt.best, challenge: hunt.challenge });
   const url = new URL(location.href);
   if (gameMode === 'treasure-hunt') url.searchParams.delete('mode');
   else url.searchParams.set('mode', gameMode);
@@ -510,22 +618,7 @@ function applyQuality(name, { rebuild }) {
 
 const menus = createMenus({
   settings,
-  onStart: () => {
-    resetRunClock();
-    applyModeEnvironment(world.seed);
-    lastWeatherLabel = env.label;
-    setMode('sail');
-    const messages = {
-      explore: 'Discover the lighthouse, the Far Isle and its cairn. Take your time.',
-      'treasure-hunt': hunt.done
-        ? 'You found everything here. Explore, fish, or try another island.'
-        : 'Find all the treasure! The clock starts when you move.',
-      'storm-run': 'Find every treasure in the storm. The clock starts when you move.',
-      'fishing-trip': 'Catch five fish to complete your trip.',
-      'daily-challenge': `Today's rule: ${getDailyRule(world.seed).label}. Find every treasure!`,
-    };
-    hud.toast(messages[gameMode], 4);
-  },
+  onStart: startGameplay,
   onPause: (p) => {
     paused = p;
     document.body.classList.toggle('paused', p);
@@ -632,14 +725,13 @@ setModeChallenge(initialSeed);
 setMode('intro');
 if (params.has('play')) {
   menus.hideStart();
-  setMode('sail');
+  startGameplay();
 } // skip the start screen
 else menus.showStart({ seed: initialSeed, best: hunt.best, challenge: hunt.challenge, mode: gameMode });
 
 // ---------- Loop ----------
 let last = performance.now();
 let night = 0;
-let lastWeatherLabel = env.label;
 renderer.setAnimationLoop(() => {
   const now = performance.now();
   const frameTime = Math.max(0, (now - last) / 1000);

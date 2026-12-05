@@ -21,29 +21,84 @@ export function createMenus({
   const start = $('start');
   const pause = $('pause');
   const journal = $('journal');
-  const startMode = $('start-mode');
-  const pauseMode = $('pause-mode');
+  const startModeOptions = $('start-mode-options');
+  const pauseModeOptions = $('pause-mode-options');
   const modeDescription = $('mode-description');
-  const options = GAME_MODES.map((mode) => `<option value="${mode.id}">${mode.label}</option>`).join('');
-  startMode.innerHTML = options;
-  pauseMode.innerHTML = options;
+  const currentModeName = $('current-mode-name');
+  const pauseModePanel = $('pause-mode-panel');
+  const modeConfirm = $('mode-confirm');
+  const modeConfirmText = $('mode-confirm-text');
+  const changeModeButton = $('change-mode-btn');
+  let selectedMode = 'treasure-hunt';
+  let pendingMode = null;
+  const modeCards = GAME_MODES.map(
+    (mode) => `
+      <button class="mode-card" type="button" data-mode="${mode.id}" aria-pressed="false">
+        <strong>${mode.label}</strong>
+        <span>${mode.description}</span>
+      </button>`
+  ).join('');
+  startModeOptions.innerHTML = modeCards;
+  pauseModeOptions.innerHTML = modeCards;
+  function syncCards(container) {
+    for (const card of container.querySelectorAll('[data-mode]')) {
+      card.setAttribute('aria-pressed', String(card.dataset.mode === selectedMode));
+    }
+  }
   function setSelectedMode(mode, seed) {
     const selected = normalizeGameMode(mode);
-    startMode.value = selected;
-    pauseMode.value = selected;
-    modeDescription.textContent = GAME_MODES.find((entry) => entry.id === selected).description;
+    selectedMode = selected;
+    syncCards(startModeOptions);
+    syncCards(pauseModeOptions);
+    const modeEntry = GAME_MODES.find((item) => item.id === selected);
+    currentModeName.textContent = modeEntry.label;
+    modeDescription.textContent = modeEntry.description;
     if (selected === 'daily-challenge' && seed !== undefined) {
       modeDescription.textContent = `Daily challenge: ${getDailyRule(seed).label}. Find every treasure.`;
     }
     $('start-random').hidden = selected === 'daily-challenge';
     $('menu-random').hidden = selected === 'daily-challenge';
   }
-  startMode.addEventListener('change', () => onModeChange(startMode.value));
-  pauseMode.addEventListener('change', () => onModeChange(pauseMode.value));
+  startModeOptions.addEventListener('click', (event) => {
+    const card = event.target.closest('[data-mode]');
+    if (card) onModeChange(card.dataset.mode);
+  });
+  pauseModeOptions.addEventListener('click', (event) => {
+    const card = event.target.closest('[data-mode]');
+    if (!card || card.dataset.mode === selectedMode) return;
+    pendingMode = normalizeGameMode(card.dataset.mode);
+    const entry = GAME_MODES.find((mode) => mode.id === pendingMode);
+    modeConfirmText.textContent = `Switch to ${entry.label}? Your current run will be saved before switching.`;
+    modeConfirm.hidden = false;
+    $('mode-confirm-button').focus();
+  });
+  changeModeButton.addEventListener('click', () => {
+    pauseModePanel.hidden = !pauseModePanel.hidden;
+    changeModeButton.setAttribute('aria-expanded', String(!pauseModePanel.hidden));
+    if (!pauseModePanel.hidden) pauseModeOptions.querySelector('[data-mode]:not([aria-pressed="true"])')?.focus();
+    else {
+      pendingMode = null;
+      modeConfirm.hidden = true;
+    }
+  });
+  $('mode-cancel').addEventListener('click', () => {
+    pendingMode = null;
+    modeConfirm.hidden = true;
+    pauseModeOptions.querySelector(`[data-mode="${selectedMode}"]`)?.focus();
+  });
+  $('mode-confirm-button').addEventListener('click', () => {
+    if (!pendingMode) return;
+    const nextMode = pendingMode;
+    pendingMode = null;
+    modeConfirm.hidden = true;
+    pauseModePanel.hidden = true;
+    changeModeButton.setAttribute('aria-expanded', 'false');
+    onModeChange(nextMode);
+    changeModeButton.focus();
+  });
 
   // ---- Start screen ----
-  function showStart({ seed, best, challenge, mode }) {
-    setSelectedMode(mode, seed);
+  function updateStartDetails({ seed, best, challenge }) {
     const date = new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' });
     $('start-island').textContent = isDailySeed(seed) ? `Today's island · ${date}` : `Island #${seed}`;
     const lines = [];
@@ -52,6 +107,10 @@ export function createMenus({
     $('start-best').textContent = lines.join(' · ');
     $('start-best').hidden = !lines.length;
     $('start-daily').hidden = isDailySeed(seed);
+  }
+  function showStart({ seed, best, challenge, mode }) {
+    setSelectedMode(mode, seed);
+    updateStartDetails({ seed, best, challenge });
     start.hidden = false;
     document.body.classList.add('intro');
     $('start-go').focus();
@@ -99,7 +158,10 @@ export function createMenus({
   function openPause() {
     if (!start.hidden || !pause.hidden) return;
     fillForm();
-    pauseMode.value = startMode.value;
+    pauseModePanel.hidden = true;
+    modeConfirm.hidden = true;
+    pendingMode = null;
+    changeModeButton.setAttribute('aria-expanded', 'false');
     pause.hidden = false;
     onPause(true);
     $('resume').focus();
@@ -163,6 +225,7 @@ export function createMenus({
     showStart,
     hideStart,
     setGameMode: setSelectedMode,
+    updateStartDetails,
     openPause,
     closePause,
     openJournal,

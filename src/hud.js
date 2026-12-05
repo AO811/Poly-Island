@@ -22,7 +22,7 @@ export function createHud() {
     island: $('seed-text'),
     fps: $('fps'),
   };
-  const minimap = createMinimap($('minimap'));
+  const minimap = createMinimap($('minimap'), $('map-legend'));
 
   let toastTimer = 0;
   function toast(text, seconds = 2.5, kind = '') {
