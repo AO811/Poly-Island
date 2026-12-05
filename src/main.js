@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { heightAt, COLORS, SEABED_Y, WORLD_RADIUS } from './world.js';
+import { heightAt, shoreProximity, COLORS, SEABED_Y, WORLD_RADIUS } from './world.js';
 import { randomSeed } from './rng.js';
 import { createWater, waveHeight } from './water.js';
 import { createSky } from './sky.js';
@@ -16,7 +16,12 @@ import { createMenus } from './menus.js';
 import { createHunt } from './hunt.js';
 import { createTouchControls } from './touch.js';
 import { loadSettings, saveSettings, detectQuality, QUALITY, QUALITY_ORDER } from './settings.js';
-import { recordCatch, dailySeed, formatTime } from './save.js';
+import { recordCatch, dailySeed, formatTime, isDailySeed } from './save.js';
+import { createTips } from './tips.js';
+import { createOrientationGate } from './orientation.js';
+import { createKeyboard, emptyInput, isMoving } from './keyboard.js';
+import { createCameraRig } from './cameras.js';
+import { formatResult, shareOrCopy } from './results.js';
 import {
   GAME_MODES,
   createDiscoveryTracker,
@@ -32,12 +37,38 @@ let qualityName = settings.quality === 'auto' ? detectQuality() : settings.quali
 let quality = QUALITY[qualityName];
 
 // ---------- Renderer, scene, camera ----------
-const renderer = new THREE.WebGLRenderer({ antialias: quality.antialias });
+// Without WebGL there's no game: say so plainly instead of leaving a blank page.
+function failToStart(err) {
+  const box = document.getElementById('loading');
+  box.innerHTML = `<div class="startup-error">
+    <h1>Poly Isles can't start</h1>
+    <p>Your browser couldn't start 3D graphics (WebGL).</p>
+    <p>Try turning on hardware acceleration in your browser's settings, updating your browser, or another browser.</p>
+  </div>`;
+  throw err;
+}
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: quality.antialias });
+} catch (err) {
+  failToStart(err);
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.pixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 document.body.appendChild(renderer.domElement);
+
+// Phones can take the GPU away (memory pressure, too many tabs). Ask for it back, say
+// what's happening, and carry on once three.js has rebuilt its GPU resources.
+const gfxLost = document.getElementById('gfx-lost');
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault(); // allows the context to be restored
+  gfxLost.hidden = false;
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  gfxLost.hidden = true;
+});
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x8fd3ff, 120, 320);
@@ -111,8 +142,9 @@ const player = createPlayer({
 player.setHeadBob(settings.headBob);
 player.setSensitivity(settings.sensitivity);
 
-const hud = createHud();
+const hud = createHud({ onHint });
 hud.setShowFps(settings.showFps || params.has('fps'));
+const tips = createTips((text, seconds) => hud.toast(text, seconds, 'tip'));
 let gameMode = normalizeGameMode(params.get('mode'));
 let hunt = createHunt(gameMode, { timed: isTimedGameMode(gameMode) });
 let fishingGoal = createFishingGoal();
@@ -128,8 +160,8 @@ let ignoreUnlock = false; // set when we release the mouse ourselves, so it does
 
 const HINTS = {
   intro: '',
-  sail: 'W sail · S back-paddle · A/D steer · E dock / go ashore / fish · M map · C free camera · Esc menu',
-  walk: 'WASD walk · Shift run · Space jump · mouse look · E interact · M map · C free camera · Esc menu',
+  sail: 'W sail · S back-paddle · A/D steer · E dock / go ashore / fish · M map & clues · C free camera · Esc menu',
+  walk: 'WASD walk · Shift run · Space jump · mouse look · E dig / interact · M map & clues · C free camera · Esc menu',
   orbit: 'Drag to orbit · scroll to zoom · right-drag to pan · C to go back',
 };
 const ui = {
@@ -139,46 +171,6 @@ const ui = {
   camBtn: document.getElementById('camera'),
   jumpBtn: document.getElementById('jump-btn'),
 };
-const orientationGate = document.getElementById('orientation-gate');
-const orientationRetry = document.getElementById('orientation-retry');
-const orientationContinue = document.getElementById('orientation-continue');
-let orientationStartPending = false;
-
-function isPortraitTouch() {
-  return touch.enabled && window.matchMedia('(orientation: portrait)').matches;
-}
-
-async function requestLandscape() {
-  if (!isPortraitTouch()) return true;
-  const orientation = window.screen.orientation;
-  if (!orientation || typeof orientation.lock !== 'function') return false;
-
-  let enteredFullscreen = false;
-  if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
-    try {
-      await document.documentElement.requestFullscreen();
-      enteredFullscreen = true;
-    } catch {
-      // Some browsers allow the orientation request without fullscreen.
-    }
-  }
-
-  try {
-    await orientation.lock('landscape');
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    return !isPortraitTouch();
-  } catch {
-    if (enteredFullscreen && document.fullscreenElement && document.exitFullscreen) {
-      try {
-        await document.exitFullscreen();
-      } catch {
-        // The rotate prompt remains available if fullscreen cannot be exited.
-      }
-    }
-    return !isPortraitTouch();
-  }
-}
-
 function releaseMouse() {
   if (!player.look.isLocked) return;
   ignoreUnlock = true;
@@ -206,6 +198,15 @@ function setMode(next) {
 
 function updateLockHint() {
   ui.lockHint.hidden = !(mode === 'walk' && !player.look.isLocked && !touch.enabled && !paused);
+}
+
+// Freeze the game (menus, the result card, the rotate-your-phone screen) or carry on.
+function setPaused(p) {
+  paused = p;
+  document.body.classList.toggle('paused', p);
+  audio.setPaused(p);
+  if (p) releaseMouse();
+  updateLockHint();
 }
 
 const lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -255,12 +256,25 @@ const interactions = createInteractions({
     audio.play.dock();
     hud.toast('Docked at the jetty', 2, 'dock');
   },
+  onDig: () => audio.play.dig(),
+  canDig: () => gameMode !== 'fishing-trip',
 });
 
+// Opening the large map on foot frees the mouse, so you can read the clues and press their buttons.
+hud.minimap.onToggle((large) => {
+  if (large && mode === 'walk') releaseMouse();
+  updateLockHint();
+});
+
+// A hint: show a treasure's search area on the map (costs time in timed modes).
+function onHint(id) {
+  const cost = hunt.hint(id);
+  hud.toast(cost ? `Search area marked on the map (+${cost} s)` : 'Search area marked on the map', 2.5, 'treasure');
+}
+
 // ---------- Input ----------
-const keys = new Set();
-const input = { forward: false, back: false, left: false, right: false, run: false, jump: false };
-const NO_INPUT = { forward: false, back: false, left: false, right: false, run: false, jump: false };
+const input = emptyInput();
+const NO_INPUT = emptyInput();
 let action = null;
 
 function runAction() {
@@ -269,57 +283,27 @@ function runAction() {
   action.run();
 }
 
-window.addEventListener('keydown', (e) => {
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-  if (e.code === 'Escape') {
-    menus.escape();
-    return;
-  }
-  if (!e.repeat && !paused && mode !== 'intro') {
+const keyboard = createKeyboard({
+  onPress(e) {
+    if (e.code === 'Escape') return menus.escape();
+    if (e.code === 'KeyN') return audio.toggleMute();
+    if (paused || mode === 'intro') return;
     if (e.code === 'KeyC') toggleOrbit();
     if (e.code === 'KeyE') runAction();
     if (e.code === 'KeyM') hud.minimap.toggle();
     if (e.code === 'KeyJ') menus.openJournal();
-  }
-  if (!e.repeat && e.code === 'KeyN') audio.toggleMute();
-  keys.add(e.code);
+  },
 });
-window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => keys.clear());
 document.getElementById('prompt').addEventListener('click', runAction);
 
 function readInput() {
-  input.forward = keys.has('KeyW') || keys.has('ArrowUp');
-  input.back = keys.has('KeyS') || keys.has('ArrowDown');
-  input.left = keys.has('KeyA') || keys.has('ArrowLeft');
-  input.right = keys.has('KeyD') || keys.has('ArrowRight');
-  input.run = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  input.jump = keys.has('Space');
+  keyboard.read(input);
   touch.apply(input);
-  // The hunt's clock starts with your first move.
-  if (input.forward || input.back || input.left || input.right || input.jump) hunt.start();
+  if (isMoving(input)) hunt.start(); // the hunt's clock starts with your first move
 }
 
 // ---------- Cameras ----------
-const camGoal = new THREE.Vector3();
-function updateFollowCamera(dt) {
-  const { x, z, heading } = boat.state;
-  const cx = x + Math.sin(heading) * 16,
-    cz = z + Math.cos(heading) * 16;
-  // Rise over the land (and its trees) between camera and boat, so the view stays clear.
-  let ground = -Infinity;
-  for (let i = 0.25; i <= 1; i += 0.25) ground = Math.max(ground, heightAt(x + (cx - x) * i, z + (cz - z) * i));
-  camGoal.set(cx, Math.max(7.5, ground + 10), cz);
-  camera.position.lerp(camGoal, 1 - Math.exp(-3 * dt));
-  camera.lookAt(x, 2, z);
-}
-
-// Behind the start screen: a slow circle around the main island.
-function updateIntroCamera(t) {
-  const a = t * 0.04 + 0.6;
-  camera.position.set(Math.cos(a) * 125, 48, Math.sin(a) * 125);
-  camera.lookAt(0, 2, 0);
-}
+const cameras = createCameraRig(camera);
 
 // ---------- Building islands ----------
 const initialSeed = parseInt(params.get('seed'), 10) > 0 ? parseInt(params.get('seed'), 10) : dailySeed();
@@ -393,11 +377,7 @@ function applyModeEnvironment(seed) {
 }
 
 function launchGameplay() {
-  orientationStartPending = false;
-  orientationGate.hidden = true;
-  paused = false;
-  document.body.classList.remove('paused');
-  audio.setPaused(false);
+  setPaused(false);
   resetRunClock();
   applyModeEnvironment(world.seed);
   lastWeatherLabel = env.label;
@@ -406,57 +386,20 @@ function launchGameplay() {
     explore: 'Discover the lighthouse, the Far Isle and its cairn. Take your time.',
     'treasure-hunt': hunt.done
       ? 'You found everything here. Explore, fish, or try another island.'
-      : 'Find all the treasure! The clock starts when you move.',
-    'storm-run': 'Find every treasure in the storm. The clock starts when you move.',
+      : `The treasure is buried. ${touch.enabled ? 'Tap the map' : 'Press M'} to read the clues. The clock starts when you move.`,
+    'storm-run': `Find every treasure in the storm. ${touch.enabled ? 'Tap the map' : 'Press M'} for the clues.`,
     'fishing-trip': 'Catch five fish to complete your trip.',
     'daily-challenge': `Today's rule: ${getDailyRule(world.seed).label}. Find every treasure!`,
   };
   hud.toast(messages[gameMode], 4);
 }
 
-async function startGameplay() {
-  if (isPortraitTouch() && !(await requestLandscape()) && isPortraitTouch()) {
-    orientationStartPending = true;
-    orientationGate.hidden = false;
-    paused = true;
-    document.body.classList.add('paused');
-    audio.setPaused(true);
-    orientationRetry.focus();
-    return;
-  }
-  launchGameplay();
-}
+const orientation = createOrientationGate({ isTouch: () => touch.enabled, onLaunch: launchGameplay });
 
-orientationRetry.addEventListener('click', async () => {
-  if ((await requestLandscape()) || !isPortraitTouch()) launchGameplay();
-  else orientationRetry.focus();
-});
-orientationContinue.addEventListener('click', launchGameplay);
-orientationGate.addEventListener('keydown', (event) => {
-  if (event.code === 'Escape') {
-    event.preventDefault();
-    event.stopPropagation();
-    launchGameplay();
-    return;
-  }
-  if (event.code !== 'Tab') return;
-  const buttons = orientationGate.querySelectorAll('button:not([disabled])');
-  const first = buttons[0];
-  const last = buttons[buttons.length - 1];
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first.focus();
-  }
-});
-function finishLandscapeStart() {
-  if (orientationStartPending && !isPortraitTouch()) launchGameplay();
+async function startGameplay() {
+  if (await orientation.check()) launchGameplay();
+  else setPaused(true); // waiting on the rotate-your-phone screen
 }
-window.addEventListener('orientationchange', finishLandscapeStart);
-window.screen.orientation?.addEventListener?.('change', finishLandscapeStart);
-window.matchMedia('(orientation: portrait)').addEventListener?.('change', finishLandscapeStart);
 
 function changeGameMode(nextMode) {
   const next = normalizeGameMode(nextMode);
@@ -500,7 +443,10 @@ function updateDiscoveries() {
     if (!discoveries.discover(landmark.id)) continue;
     const complete = discoveries.found === discoveries.total;
     audio.play.discovery();
-    if (complete) audio.play.fanfare();
+    if (complete) {
+      audio.play.fanfare();
+      showResultSoon('Every landmark discovered!', 'Keep exploring, or try a treasure hunt next.');
+    }
     hud.toast(
       complete ? `All landmarks discovered! ${landmark.name}` : `Discovered: ${landmark.name}`,
       3,
@@ -519,25 +465,53 @@ function shareLink() {
   return url.toString();
 }
 
+// The run summary for the result card and for sharing.
+function modeTitle() {
+  return gameMode === 'daily-challenge'
+    ? `Daily challenge (${getDailyRule(world.seed).label})`
+    : GAME_MODES.find((entry) => entry.id === gameMode).label;
+}
+function resultText() {
+  return formatResult({
+    modeTitle: modeTitle(),
+    gameMode,
+    seed: world.seed,
+    daily: isDailySeed(world.seed),
+    date: new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
+    treasure: { found: world.treasure.found, total: world.treasure.total },
+    timed: isTimedGameMode(gameMode),
+    elapsed: hunt.elapsed,
+    hints: hunt.hinted.length,
+    discoveries: { found: discoveries.found, total: discoveries.total },
+    fish: { caught: world.fishing.caught, best: world.fishing.best },
+    link: shareLink(),
+  });
+}
+
+// When a run is complete: a moment to see the last find, then the result card.
+function showResultSoon(title, summary) {
+  setTimeout(() => menus.showResult({ title, summary, text: resultText() }), 1600);
+}
+
+async function shareResult(text) {
+  const how = await shareOrCopy({ text, copy: text, preferSheet: touch.enabled });
+  if (how === 'copied') hud.toast('Result copied: paste it anywhere', 2.5);
+  // 'failed': the text is on the card, to copy by hand.
+}
+
+// Share this island: the result once a timed run is done, otherwise a link (with a time to
+// beat, if you have one).
 async function share() {
+  if (hunt.done && isTimedGameMode(gameMode)) return shareResult(resultText());
   const url = shareLink();
-  const text =
-    hunt.best !== null && isTimedGameMode(gameMode)
-      ? `I finished ${GAME_MODES.find((entry) => entry.id === gameMode).label} on Poly Isles #${world.seed} in ${formatTime(hunt.best)}. Can you beat it?`
-      : `Come play ${GAME_MODES.find((entry) => entry.id === gameMode).label} on Poly Isles #${world.seed} with me.`;
-  try {
-    if (navigator.share && touch.enabled) await navigator.share({ title: 'Poly Isles', text, url });
-    else {
-      await navigator.clipboard.writeText(url);
-      hud.toast(
-        isTimedGameMode(gameMode) && hunt.best !== null
-          ? 'Challenge link copied!'
-          : 'Link copied: anyone who opens it gets this island'
-      );
-    }
-  } catch {
-    hud.toast(url, 6);
-  }
+  const challenge = hunt.best !== null && isTimedGameMode(gameMode);
+  const text = challenge
+    ? `I finished ${modeTitle()} on Poly Isles #${world.seed} in ${formatTime(hunt.best)}. Can you beat it?`
+    : `Come play ${modeTitle()} on Poly Isles #${world.seed} with me.`;
+  const how = await shareOrCopy({ text, url, copy: url, preferSheet: touch.enabled });
+  if (how === 'copied')
+    hud.toast(challenge ? 'Challenge link copied!' : 'Link copied: anyone who opens it gets this island');
+  if (how === 'failed') hud.toast(url, 6);
 }
 document.getElementById('share').addEventListener('click', (e) => {
   e.currentTarget.blur();
@@ -558,7 +532,10 @@ function onFishingEvent(kind, text, fish) {
     const { first, record } = recordCatch(fish.name, fish.kg);
     if (gameMode === 'fishing-trip') {
       const complete = fishingGoal.catchFish();
-      if (complete) audio.play.fanfare();
+      if (complete) {
+        audio.play.fanfare();
+        showResultSoon('Fishing trip complete!', 'Five fish in the boat. Check your journal for new species.');
+      }
       hud.toast(
         complete ? 'Fishing trip complete! Five fish caught.' : `${text} ${fishingGoal.caught} / ${fishingGoal.target}`,
         3,
@@ -580,6 +557,14 @@ function onTreasure(picked) {
   if (result.finished) {
     audio.play.fanfare();
     const time = formatTime(result.time);
+    showResultSoon(
+      'All treasure found!',
+      result.beatChallenge
+        ? `${time}: you beat the challenge!`
+        : result.newBest
+          ? `${time}: a new best for this island.`
+          : `${time}. Your best here is ${formatTime(hunt.best)}.`
+    );
     hud.toast(
       result.beatChallenge
         ? `All treasure in ${time}: you beat the challenge!`
@@ -619,13 +604,7 @@ function applyQuality(name, { rebuild }) {
 const menus = createMenus({
   settings,
   onStart: startGameplay,
-  onPause: (p) => {
-    paused = p;
-    document.body.classList.toggle('paused', p);
-    audio.setPaused(p);
-    if (p) releaseMouse();
-    updateLockHint();
-  },
+  onPause: setPaused,
   onResume: () => {
     if (mode === 'walk' && !touch.enabled) player.look.lock();
   },
@@ -655,6 +634,7 @@ const menus = createMenus({
     hud.toast(gameMode === 'fishing-trip' ? 'Fishing trip restarted. Catch five fish.' : 'The run has restarted.', 3);
   },
   onShare: share,
+  onShareResult: shareResult,
 });
 
 // 'auto' quality: if it's struggling, step down a level (once every few seconds at most).
@@ -670,7 +650,7 @@ function adaptQuality(frameTime) {
   perfFrames = perfTime = 0;
   if (fps < 28) {
     applyQuality(QUALITY_ORDER[QUALITY_ORDER.indexOf(qualityName) - 1], { rebuild: false });
-    hud.toast('Lowered graphics quality for smoother play', 2.5);
+    hud.toast('Lowered graphics quality for smoother play', 2.5, 'system');
   }
 }
 
@@ -681,27 +661,17 @@ window.addEventListener('resize', () => {
 });
 window.addEventListener('pagehide', () => hunt.save());
 
+// Leaving the tab: pause the game (so the hunt clock and the tide don't run on without
+// you) and hush the sound. Coming back finds the pause menu waiting.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    hunt.save();
+    if (!paused && (mode === 'sail' || mode === 'walk' || mode === 'orbit')) menus.openPause();
+    audio.setPaused(true);
+  } else if (!paused) audio.setPaused(false);
+});
+
 // ---------- Ambient sound inputs ----------
-// How close the listener is to a shoreline: 1 right at the waterline, 0 far away.
-function shoreProximity(x, z, level) {
-  const selfLand = heightAt(x, z) > level;
-  let best = 0;
-  for (const [r, w] of [
-    [4, 1],
-    [10, 0.65],
-    [22, 0.3],
-  ]) {
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2;
-      if (heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r) > level !== selfLand) {
-        best = Math.max(best, w);
-        break;
-      }
-    }
-    if (best) break;
-  }
-  return best;
-}
 let shore = 0;
 let shoreTimer = 0;
 
@@ -719,6 +689,7 @@ function resetRunClock() {
 }
 
 generate(initialSeed);
+document.getElementById('loading')?.remove();
 resetRunClock();
 applyModeEnvironment(initialSeed);
 setModeChallenge(initialSeed);
@@ -728,6 +699,34 @@ if (params.has('play')) {
   startGameplay();
 } // skip the start screen
 else menus.showStart({ seed: initialSeed, best: hunt.best, challenge: hunt.challenge, mode: gameMode });
+
+// ---------- Coaching for new players ----------
+let ironsTime = 0;
+function coach(dt) {
+  const b = boat.state;
+  if (mode === 'sail' && !b.moored && Math.abs(b.speed) > 1) {
+    tips.once(
+      'wind',
+      'The arrow at the top right shows the wind. You sail fastest with it blowing across the boat (a beam reach).',
+      6
+    );
+  }
+  // Sailing straight into the wind gets you nowhere: say so, and how to fix it.
+  ironsTime = mode === 'sail' && input.forward && b.pointOfSail === 'In irons' ? ironsTime + dt : 0;
+  if (ironsTime > 2.5) {
+    tips.every(
+      'irons',
+      "You're head to wind: the sail can't fill. Steer until the wind arrow points across the boat.",
+      40,
+      simTime,
+      5
+    );
+  }
+  if (mode === 'walk' && gameMode !== 'fishing-trip' && world.treasure.glinting) {
+    const how = touch.enabled ? 'tap Dig here' : 'press E to dig';
+    tips.once('glint', `Something glints in the ground nearby. Stand on the spot and ${how}.`, 5);
+  }
+}
 
 // ---------- Loop ----------
 let last = performance.now();
@@ -773,6 +772,7 @@ renderer.setAnimationLoop(() => {
   boat.update(dt, t, playing && mode === 'sail' ? input : NO_INPUT, env.wind, current);
   if (playing && mode === 'walk') player.update(dt, input);
   if (playing) updateDiscoveries();
+  if (playing) coach(dt);
 
   const picked = world.treasure.update(
     dt,
@@ -786,8 +786,8 @@ renderer.setAnimationLoop(() => {
   world.fishing.update(dt, t, interactions.angler());
   action = playing ? interactions.current() : null;
 
-  if (mode === 'intro') updateIntroCamera(t);
-  else if (mode === 'sail') updateFollowCamera(dt);
+  if (mode === 'intro') cameras.intro(t);
+  else if (mode === 'sail') cameras.follow(dt, boat.state);
   else if (mode === 'orbit') controls.update();
 
   // Sound follows whoever you are: the boat, or your ears on foot.
@@ -808,7 +808,8 @@ renderer.setAnimationLoop(() => {
     speed: boat.state.speed,
   });
 
-  hud.update(realDt, {
+  // Real time (not game time), so messages stay up as long on a slow device as a fast one.
+  hud.update(Math.min(frameTime, 0.5), {
     camera,
     renderer,
     boat,
@@ -842,6 +843,7 @@ renderer.setAnimationLoop(() => {
 // Dev-server only (stripped from production builds): a handle for poking at the game from the console.
 if (import.meta.env.DEV) {
   window.__poly = {
+    hud,
     boat,
     player,
     setMode,

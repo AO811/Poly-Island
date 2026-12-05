@@ -8,8 +8,10 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 
-const { dailySeed, formatTime, loadIsland, saveIsland, recordCatch, loadJournal } = await import('../src/save.js');
-const { createHunt } = await import('../src/hunt.js');
+const { dailySeed, formatTime, loadIsland, saveIsland, recordCatch, loadJournal, migrate, SAVE_VERSION } =
+  await import('../src/save.js');
+const { createHunt, HINT_PENALTY } = await import('../src/hunt.js');
+const { createTips } = await import('../src/tips.js');
 
 // Stand-in for the treasure object the game passes to the hunt.
 function fakeTreasure(total) {
@@ -107,5 +109,92 @@ describe('treasure hunt', () => {
     t.foundIds = [0];
     expect(explore.found(t).newBest).toBe(false);
     expect(explore.best).toBe(null);
+  });
+});
+
+describe('hints', () => {
+  it('cost time in a timed hunt, once per treasure, and are saved', () => {
+    const hunt = createHunt('treasure-hunt', { timed: true });
+    const t = fakeTreasure(3);
+    hunt.load(21, t);
+    expect(hunt.hint(1)).toBe(HINT_PENALTY);
+    expect(hunt.started).toBe(true); // asking for help starts the clock
+    expect(hunt.hint(1)).toBe(0); // already shown
+    expect(hunt.elapsed).toBe(HINT_PENALTY);
+    expect(loadIsland(21).hinted).toEqual([1]);
+  });
+
+  it('are free when the mode has no timer', () => {
+    const hunt = createHunt('explore', { timed: false });
+    hunt.load(22, fakeTreasure(3));
+    expect(hunt.hint(0)).toBe(0);
+    expect(hunt.hinted).toEqual([0]);
+    expect(hunt.elapsed).toBe(0);
+  });
+
+  it("can't be used on treasure already found", () => {
+    const hunt = createHunt();
+    const t = fakeTreasure(2);
+    hunt.load(23, t);
+    t.foundIds = [0];
+    hunt.found(t);
+    expect(hunt.hint(0)).toBe(0);
+    expect(hunt.hinted).toEqual([]);
+  });
+});
+
+describe('save versions', () => {
+  it('brings an old save up to date without losing progress', () => {
+    const old = {
+      islands: { 7: { found: [1, 2], elapsed: 90, started: true, best: 300 } },
+      journal: { Sardine: { count: 2, bestKg: 0.2 } },
+    };
+    const now = migrate(old);
+    expect(now.version).toBe(SAVE_VERSION);
+    expect(now.islands[7]).toMatchObject({ found: [1, 2], best: 300, hinted: [] });
+    expect(now.journal.Sardine.count).toBe(2);
+  });
+
+  it('reads an unversioned save from storage', () => {
+    store.set(
+      'poly-isles-save',
+      JSON.stringify({ islands: { 5: { found: [3], elapsed: 10, started: true, best: null } } })
+    );
+    expect(loadIsland(5)).toMatchObject({ found: [3], hinted: [] });
+  });
+});
+
+describe('tips', () => {
+  it('shows a one-off tip only once, even after a reload', () => {
+    const shown = [];
+    const tips = createTips((text) => shown.push(text));
+    expect(tips.once('wind', 'Mind the wind')).toBe(true);
+    expect(tips.once('wind', 'Mind the wind')).toBe(false);
+    expect(createTips((text) => shown.push(text)).once('wind', 'Mind the wind')).toBe(false);
+    expect(shown).toEqual(['Mind the wind']);
+  });
+
+  it('repeats a reminder no more often than its interval', () => {
+    const shown = [];
+    const tips = createTips((text) => shown.push(text));
+    tips.every('irons', 'Turn!', 40, 0);
+    tips.every('irons', 'Turn!', 40, 10);
+    tips.every('irons', 'Turn!', 40, 41);
+    expect(shown.length).toBe(2);
+  });
+});
+
+describe('damaged saves', () => {
+  it('start that island fresh instead of breaking the game', () => {
+    store.set(
+      'poly-isles-save',
+      JSON.stringify({ version: 2, islands: { 8: { found: 'lots', hinted: [1, 'x'], elapsed: -5, best: 'fast' } } })
+    );
+    expect(loadIsland(8)).toMatchObject({ found: [], hinted: [1], elapsed: 0, best: null, started: false });
+  });
+
+  it('ignore a save that is not JSON', () => {
+    store.set('poly-isles-save', '{not json');
+    expect(loadIsland(1)).toMatchObject({ found: [], best: null });
   });
 });

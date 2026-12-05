@@ -3,6 +3,9 @@ import { loadIsland, saveIsland, resetIsland } from './save.js';
 // The treasure hunt for the current island: a timer that starts when you first move,
 // stops at the last treasure, and the progress and best time kept between visits.
 // A shared link can carry a time to beat (?beat=252).
+// A hint shows a treasure's search area on the map; in timed modes it costs HINT_PENALTY.
+
+export const HINT_PENALTY = 30; // seconds
 
 export function createHunt(mode = 'treasure-hunt', { timed = true } = {}) {
   let seed = null;
@@ -44,6 +47,23 @@ export function createHunt(mode = 'treasure-hunt', { timed = true } = {}) {
     },
     get running() {
       return progress.started && progress.found.length < total;
+    },
+    get hinted() {
+      return progress.hinted;
+    },
+
+    // Reveal a treasure's search area. Returns the seconds it cost (0 if untimed or already shown).
+    hint(id) {
+      if (progress.hinted.includes(id) || progress.found.includes(id)) return 0;
+      progress.hinted = [...progress.hinted, id];
+      let cost = 0;
+      if (timed && progress.found.length < total) {
+        progress.started = true;
+        progress.elapsed += HINT_PENALTY;
+        cost = HINT_PENALTY;
+      }
+      save();
+      return cost;
     },
 
     // The first move of a fresh hunt starts the clock.

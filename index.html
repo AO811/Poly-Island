@@ -16,6 +16,7 @@
       content="Sail, explore and hunt for treasure on a low-poly island. Every island can be shared with a link."
     />
     <meta property="og:image" content="https://poly-isles.vercel.app/og.jpg" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#1b5f8f" />
     <title>Poly Isles</title>
     <style>
@@ -183,6 +184,123 @@
         transform: translate(50%, -50%);
         cursor: zoom-out;
         z-index: 5;
+      }
+
+      /* Clues: beside the large map (left of it, or below it on a portrait screen). */
+      #clues {
+        position: fixed;
+        z-index: 6;
+        left: 16px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: min(360px, calc(50vw - min(40vmin, 320px) - 32px));
+        max-height: min(80vmin, 640px);
+        overflow: auto;
+        padding: 12px 14px;
+        box-sizing: border-box;
+        -webkit-user-select: text;
+        user-select: text;
+      }
+      #clues h3 {
+        margin: 0 0 4px;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: #ffd76a;
+      }
+      #clue-note {
+        margin: 0 0 8px;
+        font-size: 12px;
+        color: #c5d7e6;
+      }
+      #clue-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 8px;
+        font-size: 13px;
+        line-height: 1.35;
+      }
+      #clue-list li {
+        display: grid;
+        gap: 4px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.08);
+      }
+      #clue-list li.found {
+        opacity: 0.55;
+      }
+      #clue-list li.found .clue-text {
+        text-decoration: line-through;
+      }
+      #clue-list button {
+        justify-self: start;
+        padding: 4px 10px;
+        border: 0;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 12px;
+        background: rgba(255, 210, 74, 0.25);
+      }
+      #clue-list button:hover,
+      #clue-list button:focus-visible {
+        background: rgba(255, 210, 74, 0.45);
+      }
+      .clue-done,
+      .clue-hinted {
+        font-size: 12px;
+        color: #ffd76a;
+      }
+      @media (max-aspect-ratio: 1/1) {
+        #clues {
+          top: auto;
+          left: 10px;
+          right: 10px;
+          bottom: calc(70px + env(safe-area-inset-bottom));
+          transform: none;
+          width: auto;
+          max-height: calc(50vh - 40vmin - 85px);
+        }
+      }
+
+      /* Result card */
+      #result-text {
+        margin: 12px 0;
+        padding: 12px;
+        border-radius: 10px;
+        background: rgba(0, 0, 0, 0.3);
+        font:
+          13px/1.5 ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+
+      .startup-error {
+        max-width: 420px;
+        padding: 24px;
+        text-align: center;
+        line-height: 1.5;
+      }
+      .startup-error h1 {
+        font-size: 26px;
+        color: #fff;
+      }
+      #gfx-lost {
+        z-index: 30;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        font-size: 18px;
+        color: #cfe6ff;
+        background: #0b2a44;
+        z-index: 20;
       }
 
       #prompt {
@@ -628,6 +746,7 @@
       body.intro #ui,
       body.intro #hud,
       body.intro #minimap,
+      body.intro #clues,
       body.intro #hint,
       body.intro #prompt {
         display: none !important;
@@ -832,6 +951,14 @@
           transition-duration: 0.01ms !important;
         }
       }
+      /* Portrait: the map key sits just above the large map, clear of the buttons at the bottom.
+         (Last in the sheet, so it wins over the key's usual place.) */
+      @media (max-aspect-ratio: 1/1) {
+        #map-legend {
+          bottom: auto;
+          top: calc(50% - min(40vmin, 320px) - 44px);
+        }
+      }
     </style>
   </head>
   <body class="intro">
@@ -872,6 +999,12 @@
       <span><i class="map-key current"></i>Current</span>
     </div>
 
+    <aside id="clues" class="glass" aria-label="Treasure clues" hidden>
+      <h3>Clues</h3>
+      <p id="clue-note"></p>
+      <ol id="clue-list"></ol>
+    </aside>
+
     <div id="prompt" class="glass" hidden></div>
     <div id="toast" class="glass" role="status" aria-live="polite"></div>
     <div id="crosshair" hidden></div>
@@ -900,12 +1033,12 @@
           <button id="start-random">Random island</button>
         </div>
         <div class="help keys-only">
-          <b>W</b> sail / walk · <b>A D</b> steer · <b>E</b> dock, go ashore, fish, climb<br />
-          <b>Mouse</b> look (on foot) · <b>M</b> map · <b>J</b> fish journal · <b>Esc</b> menu
+          <b>W</b> sail / walk · <b>A D</b> steer · <b>E</b> dock, go ashore, dig, fish, climb<br />
+          <b>Mouse</b> look (on foot) · <b>M</b> map and clues · <b>J</b> fish journal · <b>Esc</b> menu
         </div>
         <div class="help touch-only">
           <b>Left thumb</b> sail / walk · <b>right thumb</b> look around<br />
-          <b>Tap the prompt</b> to dock, fish or climb · <b>tap the map</b> to enlarge it
+          <b>Tap the prompt</b> to dock, dig, fish or climb · <b>tap the map</b> for clues
         </div>
       </div>
     </div>
@@ -992,6 +1125,17 @@
       </div>
     </div>
 
+    <!-- Result card, when a run is complete -->
+    <div id="result" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <div class="card">
+        <h2 id="result-title"></h2>
+        <p id="result-summary"></p>
+        <pre id="result-text"></pre>
+        <button id="result-share" class="primary" type="button">Share result</button>
+        <button id="result-close" type="button">Keep exploring</button>
+      </div>
+    </div>
+
     <!-- Fish journal -->
     <div id="journal" class="overlay" hidden>
       <div class="card">
@@ -1002,6 +1146,14 @@
       </div>
     </div>
 
+    <div id="loading">Loading the islands…</div>
+    <div id="gfx-lost" class="overlay" hidden role="alert">
+      <div class="card">
+        <h2>Graphics paused</h2>
+        <p>Your device needed its graphics memory back. Getting it again…</p>
+        <p class="help">If nothing happens in a few seconds, reload the page. Your progress is saved.</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

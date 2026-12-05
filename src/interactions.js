@@ -1,5 +1,5 @@
 // What pressing E (or tapping the prompt) does right now: dock, go ashore, board,
-// climb the lighthouse, fish, or swim back when the tide has come in around you.
+// climb the lighthouse, dig for treasure, fish, or swim back when the tide has come in.
 
 export function createInteractions({
   getWorld,
@@ -11,6 +11,8 @@ export function createInteractions({
   getPlayMode,
   setMode,
   onDock = () => {},
+  onDig = () => {},
+  canDig = () => true,
 }) {
   function goAshore(x, z) {
     // Face away from the boat, towards the island.
@@ -48,7 +50,7 @@ export function createInteractions({
   function current() {
     const mode = getMode();
     if (mode !== 'sail' && mode !== 'walk') return null;
-    const { jetty, lighthouse, fishing } = getWorld();
+    const { jetty, lighthouse, fishing, treasure } = getWorld();
     const fish = fishing.action(angler());
     if (fishing.busy) return fish; // mid-cast: reel in / strike take priority
 
@@ -101,6 +103,16 @@ export function createInteractions({
           rules.onGallery = true;
           const g = lighthouse.galleryStart;
           player.placeAt(g.x, g.z, g.lookX, g.lookZ);
+        },
+      };
+    }
+    const buried = canDig() ? treasure.diggable(p.x, p.z) : null;
+    if (buried?.submerged) return { label: 'Under water: dig at low tide', run: () => {} };
+    if (buried) {
+      return {
+        label: 'Dig here',
+        run: () => {
+          if (treasure.dig(buried.item)) onDig(buried.item);
         },
       };
     }

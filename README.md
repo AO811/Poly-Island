@@ -15,12 +15,12 @@ Sail, explore and hunt for treasure on a low-poly island that's generated fresh 
 - **Sail** a small boat that's pushed by the wind. Your speed depends on your angle to the wind: you're fastest on a beam reach and stall if you point straight into it.
 - **Read the currents.** Dashed lanes on the map mark shifting ocean currents that can help or hinder your route between the islands.
 - **Go ashore** at the jetty, or drop anchor off any beach, and explore on foot in first person.
-- **Race the treasure hunt.** There are 13 treasures to find:
-  - chests hidden on Poly Isles and on the Far Isle
-  - crates drifting at sea
-  - one chest on a sandbar that only shows at low tide
+- **Race the treasure hunt.** There are 13 treasures to find, and nothing marks them on the map. Open the map (**M**) to read a clue for each one, like _"Far Isle: buried among the trees, about 15 m south-south-west of the cairn"_:
+  - chests buried on Poly Isles and on the Far Isle: walk to the spot, look for a glint in the ground, and press **E** to dig
+  - crates drifting at sea: sail into them
+  - one chest buried on a sandbar that's only above water at low tide
 
-  The clock starts when you first move. Your best time is saved for each island, and **Share** makes a link that challenges a friend to beat it.
+  Stuck? A hint marks a search area on the map, but adds 30 seconds to your time. The clock starts when you first move. When you've found everything, a result card sums up your run and **Share result** copies it with a link that challenges a friend to beat your time.
 
 - **Play today's island.** Everyone gets the same island each day (by UTC date). You can also roll a random one, or open any island by number.
 - **Sail to the Far Isle,** a low, palm-covered island a long sail away. Find it on the map (**M**).
@@ -51,20 +51,20 @@ Treasure progress is saved separately for each mode; timed modes also keep separ
 
 ### Keyboard and mouse
 
-| Key           | Sailing                                     | On foot                                    |
-| ------------- | ------------------------------------------- | ------------------------------------------ |
-| **W / ↑**     | Sail (catch the wind)                       | Walk forward                               |
-| **S / ↓**     | Back-paddle                                 | Walk back                                  |
-| **A D / ← →** | Steer                                       | Strafe                                     |
-| **Mouse**     | –                                           | Look around (click the screen first)       |
-| **Shift**     | –                                           | Run                                        |
-| **Space**     | –                                           | Jump                                       |
-| **E**         | Dock, go ashore, fish                       | Board the boat, climb the lighthouse, fish |
-| **M**         | Toggle the large map                        | Toggle the large map                       |
-| **J**         | Fish journal                                | Fish journal                               |
-| **C**         | Free camera (drag to orbit, scroll to zoom) | Free camera                                |
-| **N**         | Sound on/off                                | Sound on/off                               |
-| **Esc**       | Menu and settings                           | Menu and settings                          |
+| Key           | Sailing                                     | On foot                                         |
+| ------------- | ------------------------------------------- | ----------------------------------------------- |
+| **W / ↑**     | Sail (catch the wind)                       | Walk forward                                    |
+| **S / ↓**     | Back-paddle                                 | Walk back                                       |
+| **A D / ← →** | Steer                                       | Strafe                                          |
+| **Mouse**     | –                                           | Look around (click the screen first)            |
+| **Shift**     | –                                           | Run                                             |
+| **Space**     | –                                           | Jump                                            |
+| **E**         | Dock, go ashore, fish                       | Dig, board the boat, climb the lighthouse, fish |
+| **M**         | The large map and treasure clues            | The large map and treasure clues                |
+| **J**         | Fish journal                                | Fish journal                                    |
+| **C**         | Free camera (drag to orbit, scroll to zoom) | Free camera                                     |
+| **N**         | Sound on/off                                | Sound on/off                                    |
+| **Esc**       | Menu and settings                           | Menu and settings                               |
 
 When **E** can do something, a prompt shows what. You can also click the prompt.
 
@@ -101,15 +101,16 @@ npm run dev
 
 Then open the address it prints (usually http://localhost:5173).
 
-| Command           | What it does                                       |
-| ----------------- | -------------------------------------------------- |
-| `npm run build`   | Build a static site into `dist/`, for any web host |
-| `npm run preview` | Serve `dist/` locally to check it                  |
-| `npm test`        | Run the tests ([Vitest](https://vitest.dev/))      |
-| `npm run lint`    | Check the code with ESLint                         |
-| `npm run format`  | Format everything with Prettier                    |
+| Command           | What it does                                                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run build`   | Build a static site into `dist/`, for any web host                                                                                                                                        |
+| `npm run preview` | Serve `dist/` locally to check it                                                                                                                                                         |
+| `npm test`        | Run the unit tests ([Vitest](https://vitest.dev/))                                                                                                                                        |
+| `npm run e2e`     | Play through the built site in a real browser ([Playwright](https://playwright.dev/)); run `npm run build` first. Add `PW_CHANNEL=msedge` (or `chrome`) to use a browser you already have |
+| `npm run lint`    | Check the code with ESLint                                                                                                                                                                |
+| `npm run format`  | Format everything with Prettier                                                                                                                                                           |
 
-Every push and pull request runs lint, the format check, the tests and the build on GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)).
+Every push and pull request runs lint, the format check, the unit tests, the build and the browser test on GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)).
 
 ### URL options
 
@@ -139,12 +140,14 @@ Every push and pull request runs lint, the format check, the tests and the build
 | [`src/props.js`](src/props.js)                                           | Thousands of trees and rocks drawn in batches (instanced), swaying in the wind, plus collision                   |
 | [`src/boat.js`](src/boat.js)                                             | Sailing physics: the wind curve, steering, hull collision at several points, rocking on the waves, and the wake  |
 | [`src/player.js`](src/player.js)                                         | First-person walking: mouse look, gravity and jumping, and following the ground                                  |
-| [`src/interactions.js`](src/interactions.js)                             | What **E** does right now: dock, go ashore, board, climb, fish                                                   |
+| [`src/interactions.js`](src/interactions.js)                             | What **E** does right now: dock, go ashore, dig, board, climb, fish                                              |
 | [`src/jetty.js`](src/jetty.js), [`src/lighthouse.js`](src/lighthouse.js) | Pick a good spot on the coast and build there                                                                    |
-| [`src/treasure.js`](src/treasure.js), [`src/hunt.js`](src/hunt.js)       | Where treasure goes, and the timed hunt                                                                          |
+| [`src/treasure.js`](src/treasure.js), [`src/hunt.js`](src/hunt.js)       | Where treasure goes, buried chests and digging, hints, and the timed hunt                                        |
+| [`src/clues.js`](src/clues.js)                                           | Clues written from the landmarks near each treasure, in compass points and metres                                |
+| [`src/tips.js`](src/tips.js)                                             | Coaching for new players, such as what to do when you're sailing straight into the wind                          |
 | [`src/fishing.js`](src/fishing.js)                                       | Fishing spots, bites and catches                                                                                 |
 | [`src/save.js`](src/save.js), [`src/settings.js`](src/settings.js)       | Progress, the fish journal and settings in `localStorage`; the daily seed; quality presets                       |
-| [`src/hud.js`](src/hud.js), [`src/menus.js`](src/menus.js)               | The heads-up display, start screen, pause menu and journal                                                       |
+| [`src/hud.js`](src/hud.js), [`src/menus.js`](src/menus.js)               | The heads-up display and clue list, start screen, pause menu, journal and result card                            |
 | [`src/audio.js`](src/audio.js)                                           | All sound, synthesised with the Web Audio API                                                                    |
 | [`src/minimap.js`](src/minimap.js), [`src/touch.js`](src/touch.js)       | The map, and touch controls                                                                                      |
 
@@ -153,8 +156,11 @@ The tests in [`test/`](test/) check that the game holds together:
 - the same seed builds the same world
 - every jetty ends in water deep enough for the boat
 - the sail curve behaves like a real one
-- treasure lands where it can be reached
-- hunt times and progress are saved correctly
+- treasure lands where it can be reached, and every clue leads back to its treasure
+- the tide covers and uncovers sandbars for walking and sailing
+- hunt times, hints and progress are saved correctly, and old saves still load
+
+[`e2e/smoke.spec.js`](e2e/smoke.spec.js) plays the first minute in a browser: start, set sail, read the clues, take a hint and open the menu, and fails on any console error.
 
 A few techniques that may be useful if you're learning three.js:
 

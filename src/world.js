@@ -187,3 +187,20 @@ export function buildHeightTexture(isl, res = 256) {
   tex.needsUpdate = true;
   return tex;
 }
+
+// How close (x, z) is to a shoreline at this sea level: 1 right at the waterline, 0.65
+// within about 10 m, 0.3 within about 22 m, 0 farther. Drives the sound of the surf.
+export function shoreProximity(x, z, level) {
+  const selfLand = heightAt(x, z) > level;
+  for (const [r, w] of [
+    [4, 1],
+    [10, 0.65],
+    [22, 0.3],
+  ]) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      if (heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r) > level !== selfLand) return w;
+    }
+  }
+  return 0;
+}

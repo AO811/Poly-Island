@@ -1,7 +1,9 @@
 import { heightAt, getIslands } from './world.js';
+import { searchArea } from './treasure.js';
 
 // A north-up map. Small: a window centred on you. Large (click it or press M): the whole world,
-// with island names. Shows the jetty, lighthouse, fishing spots, treasure, the boat and you.
+// with island names. Shows the jetty, lighthouse, fishing spots, the boat and you, treasure
+// once it's found, and the search area of any treasure you've asked a hint for.
 
 const WORLD_HALF = 240; // world units from the centre to the edge of the painted map
 const LOCAL_HALF = 100; // how much the small map shows around you
@@ -140,32 +142,42 @@ export function createMinimap(canvas, legend) {
       );
     }
 
-    // Treasure: hollow until found, then filled with a tick.
-    for (const it of world.gameMode === 'fishing-trip' ? [] : world.treasure.items) {
+    // Treasure: only what you've found (filled, with a tick), plus the search area for hints.
+    const treasureItems = world.gameMode === 'fishing-trip' ? [] : world.treasure.items;
+    for (const it of treasureItems) {
+      if (it.collected || !world.hinted?.includes(it.id)) continue;
+      const area = searchArea(it);
+      const [x, y] = toMap(area.x, area.z);
+      ctx.beginPath();
+      ctx.arc(x, y, (area.r / (half * 2)) * size, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,210,74,0.18)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,210,74,0.95)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3 * k, 3 * k]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    for (const it of treasureItems) {
+      if (!it.collected) continue;
       const [x, y] = toMap(it.x, it.z);
       const r = 3.5 * k;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
-      if (it.collected) {
-        ctx.fillStyle = '#ffd24a';
-        ctx.fill();
-        ctx.strokeStyle = '#5a3d00';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(x - r * 0.5, y);
-        ctx.lineTo(x - r * 0.1, y + r * 0.45);
-        ctx.lineTo(x + r * 0.55, y - r * 0.45);
-        ctx.stroke();
-      } else {
-        ctx.strokeStyle = 'rgba(255,210,74,0.95)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
+      ctx.fillStyle = '#ffd24a';
+      ctx.fill();
+      ctx.strokeStyle = '#5a3d00';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.5, y);
+      ctx.lineTo(x - r * 0.1, y + r * 0.45);
+      ctx.lineTo(x + r * 0.55, y - r * 0.45);
+      ctx.stroke();
     }
 
     // Island names on the big map.
     if (large) {
-      ctx.font = `600 ${Math.round(11 * k)}px system-ui, sans-serif`;
+      ctx.font = `600 ${Math.round(Math.min(11 * k, 18))}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       for (const isl of getIslands()) {
         const [x, y] = toMap(isl.x, isl.z + isl.r + 14);
@@ -185,6 +197,24 @@ export function createMinimap(canvas, legend) {
       arrow(px, py, world.cameraYaw, 5 * k * 0.8, '#4fb0ff');
     }
 
+    // Scale bar, so clue distances can be measured on the map.
+    const metres = large ? 100 : 50;
+    const barLen = (metres / (half * 2)) * size;
+    const bx0 = 8 * k,
+      by0 = size - 8 * k;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx0, by0 - 4);
+    ctx.lineTo(bx0, by0);
+    ctx.lineTo(bx0 + barLen, by0);
+    ctx.lineTo(bx0 + barLen, by0 - 4);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.font = `600 ${Math.round(Math.min(9 * k, 12))}px system-ui, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillText(`${metres} m`, bx0 + barLen + 4, by0);
+
     // North marker
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
     ctx.font = `600 ${Math.round(10 * k * 0.8)}px system-ui, sans-serif`;
@@ -192,12 +222,14 @@ export function createMinimap(canvas, legend) {
     ctx.fillText('N', size / 2, 12 * k * 0.8);
   }
 
+  const listeners = [];
   function toggle() {
     large = !large;
     canvas.classList.toggle('large', large);
     canvas.setAttribute('aria-pressed', String(large));
     canvas.setAttribute('aria-label', large ? 'Map. Activate to shrink.' : 'Map. Activate to enlarge.');
     legend.hidden = !large;
+    for (const fn of listeners) fn(large);
   }
   canvas.addEventListener('click', toggle);
   canvas.addEventListener('keydown', (event) => {
@@ -206,5 +238,13 @@ export function createMinimap(canvas, legend) {
     toggle();
   });
 
-  return { paintTerrain, draw, toggle };
+  return {
+    paintTerrain,
+    draw,
+    toggle,
+    onToggle: (fn) => listeners.push(fn),
+    get large() {
+      return large;
+    },
+  };
 }
