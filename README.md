@@ -13,6 +13,7 @@ Sail, explore and hunt for treasure on a low-poly island that's generated fresh 
 ## What you can do
 
 - **Sail** a small boat that's pushed by the wind. Your speed depends on your angle to the wind: you're fastest on a beam reach and stall if you point straight into it.
+- **Read the currents.** Dashed lanes on the map mark shifting ocean currents that can help or hinder your route between the islands.
 - **Go ashore** at the jetty, or drop anchor off any beach, and explore on foot in first person.
 - **Race the treasure hunt.** There are 13 treasures to find:
   - chests hidden on Poly Isles and on the Far Isle
@@ -25,6 +26,18 @@ Sail, explore and hunt for treasure on a low-poly island that's generated fresh 
 - **Sail to the Far Isle,** a low, palm-covered island a long sail away. Find it on the map (**M**).
 - **Fish** at the rippling spots in the shallows, from the boat or the shore. Wait for a bite, then strike before it gets away. Six species, from sardines to the legendary golden grouper, are recorded in your **fish journal** (**J**).
 - **Climb the lighthouse** for a view across the island. At night its beam sweeps the sea.
+
+## Game modes
+
+Choose a mode from the start screen or pause menu:
+
+- **Explore:** find the lighthouse, the Far Isle and its cairn at your own pace. There is no timer.
+- **Treasure Hunt:** the timed hunt, with a personal best saved for each island.
+- **Storm Run:** race for every treasure in a storm.
+- **Fishing Trip:** catch five fish to complete the trip.
+- **Daily Challenge:** a shared daily island with a rotating storm, low-tide or four-minute treasure challenge.
+
+Treasure progress is saved separately for each mode; timed modes also keep separate personal bests. Treasure Hunt, Storm Run and Daily Challenge can be shared by link.
 
 **The world keeps changing:**
 
@@ -103,6 +116,7 @@ Every push and pull request runs lint, the format check, the tests and the build
 | Option           | What it does                                                                                                                     |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `?seed=4242`     | Rebuilds island #4242: the same terrain, trees, jetty, lighthouse, treasure and fishing spots. Without it you get today's island |
+| `?mode=explore`  | Starts in `explore`, `treasure-hunt`, `storm-run`, `fishing-trip` or `daily-challenge` mode. Defaults to `treasure-hunt`         |
 | `&beat=252`      | A time to beat, in seconds. Share links add this after you've finished a hunt                                                    |
 | `?time=0.9`      | Start at a time of day (0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset)                                                 |
 | `?weather=storm` | Start in `clear`, `breezy`, `rain` or `storm` weather                                                                            |

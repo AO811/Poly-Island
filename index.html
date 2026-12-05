@@ -46,6 +46,12 @@
         font: inherit;
         color: inherit;
       }
+      button:focus-visible,
+      canvas:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #ffcf4a;
+        outline-offset: 3px;
+      }
       .glass {
         background: rgba(0, 0, 0, 0.45);
         border-radius: 10px;
@@ -81,9 +87,12 @@
         top: 16px;
         right: 16px;
         padding: 10px 14px;
-        display: flex;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
         gap: 12px;
-        align-items: center;
+        align-items: start;
+        width: min(350px, calc(100vw - 32px));
+        box-sizing: border-box;
       }
       #compass {
         width: 44px;
@@ -104,25 +113,54 @@
       }
       #stats {
         display: grid;
-        gap: 2px;
+        gap: 8px;
+        min-width: 0;
         font-variant-numeric: tabular-nums;
+      }
+      .hud-objective {
+        display: grid;
+        gap: 2px;
+        padding-bottom: 7px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+      }
+      .hud-status {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px 10px;
+        align-items: baseline;
+        min-width: 0;
+        font-size: 12px;
+      }
+      #mode-text {
+        color: #c8efff;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
       }
       #treasure-text {
         color: #ffd76a;
-        font-weight: 600;
+        font-size: 16px;
+        font-weight: 700;
       }
       #timer-text {
         color: #ffe9b0;
+        font-size: 14px;
+        font-weight: 600;
+        min-height: 1em;
       }
       #conditions-text {
         color: #cfe6ff;
+        grid-column: 1 / -1;
       }
       #fish-text {
         color: #9fe3ff;
+        grid-column: 1 / -1;
       }
       #seed-text {
         color: rgba(255, 255, 255, 0.6);
         font-size: 12px;
+        grid-column: 1 / -1;
       }
 
       #minimap {
@@ -135,6 +173,7 @@
         border: 2px solid rgba(255, 255, 255, 0.5);
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
         cursor: zoom-in;
+        touch-action: manipulation;
       }
       #minimap.large {
         width: min(80vmin, 640px);
@@ -154,6 +193,10 @@
         padding: 8px 14px;
         font-size: 15px;
         cursor: pointer;
+        max-width: min(520px, calc(100vw - 32px));
+        box-sizing: border-box;
+        text-align: center;
+        overflow-wrap: anywhere;
       }
       #prompt.urgent {
         background: rgba(200, 60, 40, 0.8);
@@ -177,11 +220,11 @@
       }
       #toast {
         position: fixed;
-        top: 22%;
+        top: clamp(76px, 16vh, 145px);
         left: 50%;
         transform: translate(-50%, -10px);
         padding: 10px 18px;
-        font-size: 18px;
+        font-size: clamp(14px, 2vw, 18px);
         font-weight: 600;
         color: #ffd76a;
         opacity: 0;
@@ -189,13 +232,35 @@
           opacity 0.3s,
           transform 0.3s;
         pointer-events: none;
-        max-width: 80vw;
+        max-width: min(460px, calc(100vw - 32px));
+        max-height: 28vh;
+        overflow-y: auto;
         text-align: center;
         overflow-wrap: anywhere;
       }
       #toast.show {
         opacity: 1;
         transform: translate(-50%, 0);
+      }
+      #toast.event-catch {
+        color: #9fe3ff;
+      }
+      #toast.event-weather {
+        color: #cfe6ff;
+      }
+      #toast.event-dock {
+        color: #e8c99a;
+      }
+      #toast.event-discovery {
+        color: #9fe08f;
+      }
+      #toast.event-goal.show {
+        animation: toast-glow 0.8s ease-in-out 2;
+      }
+      @keyframes toast-glow {
+        50% {
+          filter: brightness(1.7);
+        }
       }
       #crosshair {
         position: fixed;
@@ -287,6 +352,144 @@
       .tagline {
         font-size: 16px;
       }
+      .mode-picker {
+        display: block;
+        margin: 14px 0 8px;
+        text-align: left;
+        font-weight: 600;
+      }
+      .mode-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .mode-card {
+        display: grid;
+        align-content: start;
+        gap: 4px;
+        min-height: 64px;
+        padding: 10px 12px !important;
+        border: 1px solid rgba(255, 255, 255, 0.16) !important;
+        text-align: left;
+        background: rgba(255, 255, 255, 0.07) !important;
+      }
+      .mode-card strong {
+        font-size: 13px;
+      }
+      .mode-card span {
+        color: #c5d7e6;
+        font-size: 11px;
+        font-weight: 400;
+        line-height: 1.35;
+      }
+      .mode-card[aria-pressed='true'] {
+        border-color: #ffcf4a !important;
+        background: rgba(255, 207, 74, 0.16) !important;
+        box-shadow: inset 0 0 0 1px rgba(255, 207, 74, 0.35);
+      }
+      .mode-switch {
+        margin: 14px 0 4px;
+        padding: 12px;
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.06);
+        text-align: left;
+      }
+      .mode-switch-heading {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      .mode-switch-heading h3 {
+        margin: 0 0 4px;
+      }
+      .mode-switch-heading p,
+      #mode-switch-help,
+      #mode-confirm-text {
+        margin: 0;
+        color: #c5d7e6;
+        font-size: 12px;
+      }
+      #mode-switch-help {
+        margin-top: 10px;
+      }
+      #pause-mode-panel {
+        margin-top: 10px;
+      }
+      #mode-confirm {
+        padding-top: 10px;
+      }
+      #mode-confirm .row {
+        margin-bottom: 0;
+      }
+      #map-legend {
+        position: fixed;
+        z-index: 6;
+        left: 50%;
+        bottom: calc(14px + env(safe-area-inset-bottom));
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        padding: 8px 12px;
+        transform: translateX(-50%);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      #map-legend span {
+        display: inline-flex;
+        gap: 5px;
+        align-items: center;
+      }
+      .map-key {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border: 2px solid #172c38;
+        box-sizing: border-box;
+      }
+      .map-key.boat {
+        background: #f3efe4;
+        transform: rotate(45deg);
+      }
+      .map-key.player {
+        background: #4fb0ff;
+        border-radius: 50%;
+      }
+      .map-key.current {
+        width: 14px;
+        height: 8px;
+        border: 0;
+        border-top: 2px dashed #b8efff;
+      }
+      .orientation-card {
+        width: min(360px, 100%);
+      }
+      .orientation-icon {
+        position: relative;
+        width: 34px;
+        height: 56px;
+        margin: 4px auto 16px;
+        border: 3px solid #d6e6f5;
+        border-radius: 8px;
+        animation: rotate-phone 1.6s ease-in-out infinite alternate;
+      }
+      .orientation-icon::after {
+        position: absolute;
+        bottom: 4px;
+        left: 50%;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #d6e6f5;
+        content: '';
+        transform: translateX(-50%);
+      }
+      @keyframes rotate-phone {
+        to {
+          transform: rotate(90deg);
+        }
+      }
       #start-island {
         font-weight: 600;
         color: #fff;
@@ -295,8 +498,13 @@
       #start-best {
         color: #ffd76a;
       }
+      #mode-description {
+        margin: 8px 0 14px;
+        font-size: 13px;
+      }
       .card button {
         padding: 10px 16px;
+        min-height: 44px;
         border: 0;
         border-radius: 10px;
         cursor: pointer;
@@ -305,7 +513,6 @@
       .card button:hover,
       .card button:focus-visible {
         background: rgba(255, 255, 255, 0.22);
-        outline: none;
       }
       .card button.primary {
         display: block;
@@ -425,7 +632,6 @@
       body.intro #prompt {
         display: none !important;
       }
-
       /* ---- touch controls (shown after the first touch) ---- */
       #stick {
         position: fixed;
@@ -499,8 +705,9 @@
           font-size: 12px;
         }
         #hud {
-          top: 10px;
-          right: 10px;
+          top: calc(8px + env(safe-area-inset-top));
+          right: 8px;
+          width: min(290px, calc(100vw - 16px));
           padding: 8px 10px;
           font-size: 12px;
         }
@@ -509,20 +716,120 @@
           height: 34px;
         }
         #minimap:not(.large) {
-          width: 110px;
-          height: 110px;
+          width: 88px;
+          height: 88px;
           top: auto;
-          right: 10px;
-          bottom: 150px;
+          right: 12px;
+          bottom: calc(176px + env(safe-area-inset-bottom));
+        }
+        #jump-btn {
+          right: 14px;
+          bottom: calc(12px + env(safe-area-inset-bottom));
+          width: 64px;
+          height: 64px;
+        }
+        body.touch #prompt {
+          bottom: calc(82px + env(safe-area-inset-bottom));
+          max-width: calc(100vw - 36px);
+          padding: 12px 16px;
+          font-size: 16px;
+        }
+        #ui {
+          bottom: calc(10px + env(safe-area-inset-bottom));
+          gap: 6px;
+        }
+        #ui button {
+          min-height: 44px;
+          padding: 6px 10px;
+          font-size: 12px;
+        }
+        #map-legend {
+          max-width: calc(100vw - 20px);
+          gap: 7px;
+          padding: 7px 9px;
+          font-size: 10px;
         }
         #hint {
           display: none;
         }
         .card {
           padding: 18px;
+          max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         }
         .card h1 {
           font-size: 32px;
+        }
+        .mode-card {
+          min-height: 58px;
+          padding: 8px 9px !important;
+        }
+      }
+      @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+        #ui {
+          top: calc(8px + env(safe-area-inset-top));
+          bottom: auto;
+          left: calc(8px + env(safe-area-inset-left));
+          width: auto;
+          transform: none;
+        }
+        #hud {
+          top: calc(8px + env(safe-area-inset-top));
+          right: calc(8px + env(safe-area-inset-right));
+          left: auto;
+          width: min(270px, 34vw);
+          max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+          overflow: auto;
+          font-size: 11px;
+        }
+        #minimap:not(.large) {
+          top: auto;
+          right: calc(10px + env(safe-area-inset-right));
+          bottom: calc(92px + env(safe-area-inset-bottom));
+          width: 86px;
+          height: 86px;
+        }
+        #jump-btn {
+          right: calc(16px + env(safe-area-inset-right));
+          bottom: calc(12px + env(safe-area-inset-bottom));
+        }
+        body.touch #prompt {
+          bottom: calc(14px + env(safe-area-inset-bottom));
+          max-width: 58vw;
+          padding: 10px 14px;
+          font-size: 15px;
+        }
+        #toast {
+          top: 22%;
+          max-width: min(380px, 48vw);
+        }
+        .card {
+          width: min(580px, calc(100vw - 32px));
+          max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+          padding: 12px 16px;
+        }
+        .card h1 {
+          font-size: 28px;
+        }
+        .mode-grid {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 6px;
+        }
+        .mode-card {
+          min-height: 52px;
+          padding: 7px 8px !important;
+        }
+        #map-legend {
+          bottom: calc(8px + env(safe-area-inset-bottom));
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          scroll-behavior: auto !important;
+          transition-duration: 0.01ms !important;
         }
       }
     </style>
@@ -537,19 +844,36 @@
     <div id="hud" class="glass">
       <div id="compass" title="Wind direction"><div id="arrow">↑</div></div>
       <div id="stats">
-        <div id="wind-text"></div>
-        <div id="sail-text"></div>
-        <div id="treasure-text"></div>
-        <div id="timer-text"></div>
-        <div id="conditions-text"></div>
-        <div id="fish-text"></div>
-        <div id="seed-text"></div>
+        <div class="hud-objective">
+          <div id="mode-text"></div>
+          <div id="treasure-text"></div>
+          <div id="timer-text"></div>
+        </div>
+        <div class="hud-status">
+          <div id="sail-text"></div>
+          <div id="wind-text"></div>
+          <div id="conditions-text"></div>
+          <div id="fish-text"></div>
+          <div id="seed-text"></div>
+        </div>
       </div>
     </div>
-    <canvas id="minimap" title="Map (M)"></canvas>
+    <canvas
+      id="minimap"
+      title="Map (M)"
+      role="button"
+      aria-label="Map. Activate to enlarge."
+      aria-pressed="false"
+      tabindex="0"
+    ></canvas>
+    <div id="map-legend" class="glass" role="group" aria-label="Map legend" hidden>
+      <span><i class="map-key boat"></i>Boat</span>
+      <span><i class="map-key player"></i>You</span>
+      <span><i class="map-key current"></i>Current</span>
+    </div>
 
     <div id="prompt" class="glass" hidden></div>
-    <div id="toast" class="glass"></div>
+    <div id="toast" class="glass" role="status" aria-live="polite"></div>
     <div id="crosshair" hidden></div>
     <div id="lock-hint" class="glass" hidden>Click to look around</div>
     <div id="hint"></div>
@@ -563,6 +887,11 @@
       <div class="card">
         <h1>Poly Isles</h1>
         <p class="tagline">Sail, explore and hunt for treasure.</p>
+        <div class="mode-picker">
+          <div>Choose a game mode</div>
+          <div id="start-mode-options" class="mode-grid" role="group" aria-label="Game modes"></div>
+        </div>
+        <p id="mode-description" class="help" aria-live="polite"></p>
         <p id="start-island"></p>
         <p id="start-best" hidden></p>
         <button id="start-go" class="primary">Set sail</button>
@@ -595,6 +924,28 @@
           <button id="menu-random">Random island</button>
           <button id="menu-restart">Restart hunt</button>
         </div>
+        <section class="mode-switch" aria-label="Game mode">
+          <div class="mode-switch-heading">
+            <div>
+              <h3>Game mode</h3>
+              <p id="current-mode-name"></p>
+            </div>
+            <button id="change-mode-btn" type="button" aria-expanded="false" aria-controls="pause-mode-panel">
+              Change
+            </button>
+          </div>
+          <div id="pause-mode-panel" hidden>
+            <p id="mode-switch-help">Your current progress will be saved before switching modes.</p>
+            <div id="pause-mode-options" class="mode-grid" role="group" aria-label="Choose a new game mode"></div>
+            <div id="mode-confirm" hidden>
+              <p id="mode-confirm-text"></p>
+              <div class="row">
+                <button id="mode-cancel" type="button">Cancel</button>
+                <button id="mode-confirm-button" class="primary" type="button">Save &amp; switch</button>
+              </div>
+            </div>
+          </div>
+        </section>
         <h3>Settings</h3>
         <div class="settings">
           <label
@@ -621,6 +972,23 @@
           <label>Head bob when walking <input id="set-bob" type="checkbox" /></label>
           <label>Show frame rate <input id="set-fps" type="checkbox" /></label>
         </div>
+      </div>
+    </div>
+
+    <div
+      id="orientation-gate"
+      class="overlay"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="orientation-title"
+    >
+      <div class="card orientation-card">
+        <div class="orientation-icon" aria-hidden="true"></div>
+        <h2 id="orientation-title">Rotate to landscape</h2>
+        <p>Rotate your phone to landscape, or continue in portrait. We'll switch automatically when you rotate.</p>
+        <button id="orientation-retry" class="primary" type="button">Try landscape</button>
+        <button id="orientation-continue" type="button">Continue in portrait</button>
       </div>
     </div>
 

@@ -17,6 +17,14 @@ import { createHunt } from './hunt.js';
 import { createTouchControls } from './touch.js';
 import { loadSettings, saveSettings, detectQuality, QUALITY, QUALITY_ORDER } from './settings.js';
 import { recordCatch, dailySeed, formatTime } from './save.js';
+import {
+  GAME_MODES,
+  createDiscoveryTracker,
+  createFishingGoal,
+  getDailyRule,
+  isTimedGameMode,
+  normalizeGameMode,
+} from './game-modes.js';
 
 const params = new URLSearchParams(location.search);
 const settings = loadSettings();
@@ -80,9 +88,7 @@ const env = createEnvironment(scene, {
   rainCount: quality.rain,
   onThunder: (delay, strength) => audio.play.thunder(delay, strength),
 });
-if (params.get('weather')) env.force(params.get('weather'));
-if (params.get('tide')) env.setTide({ low: -1, high: 1 }[params.get('tide')] ?? Number(params.get('tide')));
-
+let lastWeatherLabel = env.label;
 // ---------- World, boat, player ----------
 let world = null; // everything built from the current seed (see generate.js)
 const rules = createRules(() => world);
@@ -107,7 +113,10 @@ player.setSensitivity(settings.sensitivity);
 
 const hud = createHud();
 hud.setShowFps(settings.showFps || params.has('fps'));
-const hunt = createHunt();
+let gameMode = normalizeGameMode(params.get('mode'));
+let hunt = createHunt(gameMode, { timed: isTimedGameMode(gameMode) });
+let fishingGoal = createFishingGoal();
+let discoveries = createDiscoveryTracker();
 
 // ---------- Modes ----------
 // 'intro' (start screen, camera circles the island), 'sail' (follow cam),
@@ -130,6 +139,45 @@ const ui = {
   camBtn: document.getElementById('camera'),
   jumpBtn: document.getElementById('jump-btn'),
 };
+const orientationGate = document.getElementById('orientation-gate');
+const orientationRetry = document.getElementById('orientation-retry');
+const orientationContinue = document.getElementById('orientation-continue');
+let orientationStartPending = false;
+
+function isPortraitTouch() {
+  return touch.enabled && window.matchMedia('(orientation: portrait)').matches;
+}
+
+async function requestLandscape() {
+  if (!isPortraitTouch()) return true;
+  const orientation = window.screen.orientation;
+  if (!orientation || typeof orientation.lock !== 'function') return false;
+
+  let enteredFullscreen = false;
+  if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+    try {
+      await document.documentElement.requestFullscreen();
+      enteredFullscreen = true;
+    } catch {
+      // Some browsers allow the orientation request without fullscreen.
+    }
+  }
+
+  try {
+    await orientation.lock('landscape');
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    return !isPortraitTouch();
+  } catch {
+    if (enteredFullscreen && document.fullscreenElement && document.exitFullscreen) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // The rotate prompt remains available if fullscreen cannot be exited.
+      }
+    }
+    return !isPortraitTouch();
+  }
+}
 
 function releaseMouse() {
   if (!player.look.isLocked) return;
@@ -203,6 +251,10 @@ const interactions = createInteractions({
   getMode: () => mode,
   getPlayMode: () => playMode,
   setMode,
+  onDock: () => {
+    audio.play.dock();
+    hud.toast('Docked at the jetty', 2, 'dock');
+  },
 });
 
 // ---------- Input ----------
@@ -295,6 +347,7 @@ function generate(seed, { keepPlace = false } = {}) {
   }
 
   hunt.load(seed, world.treasure);
+  world.treasure.group.visible = gameMode !== 'fishing-trip';
   hud.minimap.paintTerrain();
   hud.setIsland(seed);
 
@@ -306,20 +359,162 @@ function generate(seed, { keepPlace = false } = {}) {
 }
 
 function changeIsland(seed, { stayOnStart = false } = {}) {
-  const s = seed ?? randomSeed();
-  hunt.setChallenge(null);
+  const s = gameMode === 'daily-challenge' ? dailySeed() : (seed ?? randomSeed());
+  if (s !== initialSeed) params.delete('beat');
+  fishingGoal = createFishingGoal();
+  discoveries = createDiscoveryTracker();
   generate(s);
-  if (stayOnStart) menus.showStart({ seed: s, best: hunt.best, challenge: null });
+  resetRunClock();
+  applyModeEnvironment(s);
+  setModeChallenge(s);
+  if (stayOnStart) menus.showStart({ seed: s, best: hunt.best, challenge: hunt.challenge, mode: gameMode });
   else {
     setMode('sail');
     hud.toast(`Welcome to island #${s}`);
   }
 }
 
+function setModeChallenge(seed) {
+  const rule = gameMode === 'daily-challenge' ? getDailyRule(seed) : null;
+  const linkChallenge = Number.parseInt(params.get('beat'), 10);
+  hunt.setChallenge(Number.isFinite(linkChallenge) && linkChallenge > 0 ? linkChallenge : (rule?.target ?? null));
+}
+
+function applyModeEnvironment(seed) {
+  env.resetWeather();
+  env.resetTide();
+  const dailyRule = gameMode === 'daily-challenge' ? getDailyRule(seed) : null;
+  if (gameMode === 'storm-run') env.force('storm');
+  else if (dailyRule) env.force(dailyRule.weather);
+  else if (params.get('weather')) env.force(params.get('weather'));
+
+  if (dailyRule?.tide !== null && dailyRule?.tide !== undefined) env.setTide(dailyRule.tide);
+  else if (params.get('tide')) env.setTide({ low: -1, high: 1 }[params.get('tide')] ?? Number(params.get('tide')));
+}
+
+function launchGameplay() {
+  orientationStartPending = false;
+  orientationGate.hidden = true;
+  paused = false;
+  document.body.classList.remove('paused');
+  audio.setPaused(false);
+  resetRunClock();
+  applyModeEnvironment(world.seed);
+  lastWeatherLabel = env.label;
+  setMode('sail');
+  const messages = {
+    explore: 'Discover the lighthouse, the Far Isle and its cairn. Take your time.',
+    'treasure-hunt': hunt.done
+      ? 'You found everything here. Explore, fish, or try another island.'
+      : 'Find all the treasure! The clock starts when you move.',
+    'storm-run': 'Find every treasure in the storm. The clock starts when you move.',
+    'fishing-trip': 'Catch five fish to complete your trip.',
+    'daily-challenge': `Today's rule: ${getDailyRule(world.seed).label}. Find every treasure!`,
+  };
+  hud.toast(messages[gameMode], 4);
+}
+
+async function startGameplay() {
+  if (isPortraitTouch() && !(await requestLandscape()) && isPortraitTouch()) {
+    orientationStartPending = true;
+    orientationGate.hidden = false;
+    paused = true;
+    document.body.classList.add('paused');
+    audio.setPaused(true);
+    orientationRetry.focus();
+    return;
+  }
+  launchGameplay();
+}
+
+orientationRetry.addEventListener('click', async () => {
+  if ((await requestLandscape()) || !isPortraitTouch()) launchGameplay();
+  else orientationRetry.focus();
+});
+orientationContinue.addEventListener('click', launchGameplay);
+orientationGate.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    launchGameplay();
+    return;
+  }
+  if (event.code !== 'Tab') return;
+  const buttons = orientationGate.querySelectorAll('button:not([disabled])');
+  const first = buttons[0];
+  const last = buttons[buttons.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+});
+function finishLandscapeStart() {
+  if (orientationStartPending && !isPortraitTouch()) launchGameplay();
+}
+window.addEventListener('orientationchange', finishLandscapeStart);
+window.screen.orientation?.addEventListener?.('change', finishLandscapeStart);
+window.matchMedia('(orientation: portrait)').addEventListener?.('change', finishLandscapeStart);
+
+function changeGameMode(nextMode) {
+  const next = normalizeGameMode(nextMode);
+  if (next === gameMode) {
+    menus.setGameMode(next, world?.seed);
+    if (menus.startOpen) menus.updateStartDetails({ seed: world.seed, best: hunt.best, challenge: hunt.challenge });
+    return;
+  }
+
+  hunt.save();
+  gameMode = next;
+  hunt = createHunt(gameMode, { timed: isTimedGameMode(gameMode) });
+  fishingGoal = createFishingGoal();
+  discoveries = createDiscoveryTracker();
+  const seed = gameMode === 'daily-challenge' ? dailySeed() : world.seed;
+  menus.setGameMode(next, seed);
+  params.delete('beat');
+  generate(seed);
+  resetRunClock();
+  applyModeEnvironment(seed);
+  setModeChallenge(seed);
+  if (menus.startOpen) menus.updateStartDetails({ seed, best: hunt.best, challenge: hunt.challenge });
+  const url = new URL(location.href);
+  if (gameMode === 'treasure-hunt') url.searchParams.delete('mode');
+  else url.searchParams.set('mode', gameMode);
+  url.searchParams.set('seed', seed);
+  url.searchParams.delete('beat');
+  history.replaceState(null, '', url);
+}
+
+function updateDiscoveries() {
+  if (gameMode !== 'explore') return;
+  const actor = playMode === 'walk' ? player.state : boat.state;
+  const landmarks = [
+    { id: 'lighthouse', name: 'Lighthouse', x: world.lighthouse.x, z: world.lighthouse.z, reach: 12 },
+    { id: 'far-isle', name: 'Far Isle', x: world.islands[1].x, z: world.islands[1].z, reach: world.islands[1].r },
+    { id: 'cairn', name: 'Far Isle cairn', x: world.cairn.position.x, z: world.cairn.position.z, reach: 8 },
+  ];
+  for (const landmark of landmarks) {
+    if (Math.hypot(actor.x - landmark.x, actor.z - landmark.z) >= landmark.reach) continue;
+    if (!discoveries.discover(landmark.id)) continue;
+    const complete = discoveries.found === discoveries.total;
+    audio.play.discovery();
+    if (complete) audio.play.fanfare();
+    hud.toast(
+      complete ? `All landmarks discovered! ${landmark.name}` : `Discovered: ${landmark.name}`,
+      3,
+      complete ? 'goal' : 'discovery'
+    );
+  }
+}
+
 function shareLink() {
   const url = new URL(location.href);
   for (const k of ['time', 'weather', 'tide', 'fps', 'play']) url.searchParams.delete(k);
-  if (hunt.best !== null) url.searchParams.set('beat', Math.ceil(hunt.best));
+  if (gameMode === 'treasure-hunt') url.searchParams.delete('mode');
+  else url.searchParams.set('mode', gameMode);
+  if (isTimedGameMode(gameMode) && hunt.best !== null) url.searchParams.set('beat', Math.ceil(hunt.best));
   else url.searchParams.delete('beat');
   return url.toString();
 }
@@ -327,14 +522,18 @@ function shareLink() {
 async function share() {
   const url = shareLink();
   const text =
-    hunt.best !== null
-      ? `I found all the treasure on Poly Isles #${world.seed} in ${formatTime(hunt.best)}. Can you beat it?`
-      : `Come explore Poly Isles #${world.seed} with me.`;
+    hunt.best !== null && isTimedGameMode(gameMode)
+      ? `I finished ${GAME_MODES.find((entry) => entry.id === gameMode).label} on Poly Isles #${world.seed} in ${formatTime(hunt.best)}. Can you beat it?`
+      : `Come play ${GAME_MODES.find((entry) => entry.id === gameMode).label} on Poly Isles #${world.seed} with me.`;
   try {
     if (navigator.share && touch.enabled) await navigator.share({ title: 'Poly Isles', text, url });
     else {
       await navigator.clipboard.writeText(url);
-      hud.toast(hunt.best !== null ? 'Challenge link copied!' : 'Link copied: anyone who opens it gets this island');
+      hud.toast(
+        isTimedGameMode(gameMode) && hunt.best !== null
+          ? 'Challenge link copied!'
+          : 'Link copied: anyone who opens it gets this island'
+      );
     }
   } catch {
     hud.toast(url, 6);
@@ -351,17 +550,33 @@ function onFishingEvent(kind, text, fish) {
   if (kind === 'bite') audio.play.bite();
   if (kind === 'miss') {
     audio.play.splash();
-    hud.toast(text, 1.8);
+    hud.toast(text, 1.8, 'catch');
   }
   if (kind === 'catch') {
     audio.play.splash();
+    audio.play.catch();
     const { first, record } = recordCatch(fish.name, fish.kg);
-    hud.toast(first ? `${text} New species for your journal!` : record ? `${text} A new record!` : text, 3);
+    if (gameMode === 'fishing-trip') {
+      const complete = fishingGoal.catchFish();
+      if (complete) audio.play.fanfare();
+      hud.toast(
+        complete ? 'Fishing trip complete! Five fish caught.' : `${text} ${fishingGoal.caught} / ${fishingGoal.target}`,
+        3,
+        complete ? 'goal' : 'catch'
+      );
+    } else {
+      hud.toast(first ? `${text} New species for your journal!` : record ? `${text} A new record!` : text, 3, 'catch');
+    }
   }
 }
 
 function onTreasure(picked) {
   const result = hunt.found(world.treasure);
+  if (!isTimedGameMode(gameMode)) {
+    audio.play.chime();
+    hud.toast(`Treasure found! ${world.treasure.found} / ${world.treasure.total}`, 2.5, 'treasure');
+    return;
+  }
   if (result.finished) {
     audio.play.fanfare();
     const time = formatTime(result.time);
@@ -371,12 +586,17 @@ function onTreasure(picked) {
         : result.newBest
           ? `All treasure in ${time}: a new best!`
           : `All treasure found in ${time}`,
-      5
+      5,
+      'goal'
     );
   } else {
     audio.play.chime();
     const sunk = picked.some((p) => p.kind === 'sandbar');
-    hud.toast(`${sunk ? 'Sunken treasure!' : 'Treasure found!'} ${world.treasure.found} / ${world.treasure.total}`);
+    hud.toast(
+      `${sunk ? 'Sunken treasure!' : 'Treasure found!'} ${world.treasure.found} / ${world.treasure.total}`,
+      2.5,
+      'treasure'
+    );
   }
 }
 
@@ -398,15 +618,7 @@ function applyQuality(name, { rebuild }) {
 
 const menus = createMenus({
   settings,
-  onStart: () => {
-    setMode('sail');
-    hud.toast(
-      hunt.done
-        ? 'You found everything here. Explore, fish, or try another island.'
-        : 'Find all the treasure! The clock starts when you move.',
-      4
-    );
-  },
+  onStart: startGameplay,
   onPause: (p) => {
     paused = p;
     document.body.classList.toggle('paused', p);
@@ -430,11 +642,17 @@ const menus = createMenus({
     if ('showFps' in change) hud.setShowFps(settings.showFps);
   },
   onIsland: (seed, opts) => changeIsland(seed, opts),
+  onModeChange: changeGameMode,
   onRestart: () => {
     hunt.reset();
+    fishingGoal = createFishingGoal();
+    discoveries = createDiscoveryTracker();
     generate(world.seed);
+    resetRunClock();
+    applyModeEnvironment(world.seed);
+    setModeChallenge(world.seed);
     setMode('sail');
-    hud.toast('The treasure is back. The clock starts when you move.');
+    hud.toast(gameMode === 'fishing-trip' ? 'Fishing trip restarted. Catch five fish.' : 'The run has restarted.', 3);
   },
   onShare: share,
 });
@@ -494,14 +712,22 @@ let timeOfDay = 0.3; // 0..1, 0.25 = sunrise-ish, 0.5 = noon
 const timeParam = parseFloat(params.get('time'));
 if (Number.isFinite(timeParam)) timeOfDay = ((timeParam % 1) + 1) % 1;
 
+function resetRunClock() {
+  simTime = 0;
+  timeOfDay = Number.isFinite(timeParam) ? ((timeParam % 1) + 1) % 1 : 0.3;
+  env.aimWind(world.windAngle, simTime);
+}
+
 generate(initialSeed);
-hunt.setChallenge(parseInt(params.get('beat'), 10));
+resetRunClock();
+applyModeEnvironment(initialSeed);
+setModeChallenge(initialSeed);
 setMode('intro');
 if (params.has('play')) {
   menus.hideStart();
-  setMode('sail');
+  startGameplay();
 } // skip the start screen
-else menus.showStart({ seed: initialSeed, best: hunt.best, challenge: hunt.challenge });
+else menus.showStart({ seed: initialSeed, best: hunt.best, challenge: hunt.challenge, mode: gameMode });
 
 // ---------- Loop ----------
 let last = performance.now();
@@ -516,6 +742,11 @@ renderer.setAnimationLoop(() => {
 
   if (settings.dayLength > 0) timeOfDay = (timeOfDay + dt / settings.dayLength) % 1;
   const weather = env.update(dt, t, camera, night);
+  if (env.label !== lastWeatherLabel) {
+    lastWeatherLabel = env.label;
+    audio.play.weather();
+    hud.toast(`Weather changed: ${lastWeatherLabel}`, 2.8, 'weather');
+  }
   const focus =
     mode === 'orbit'
       ? controls.target
@@ -532,19 +763,22 @@ renderer.setAnimationLoop(() => {
   world.treasure.setNight(night);
   world.lighthouse.setNight(night);
   world.lighthouse.update(t);
+  world.currents.update(t);
   const flag = world.cairn.userData.flag;
   flag.rotation.y = Math.atan2(Math.cos(env.wind.angle), -Math.sin(env.wind.angle)) + Math.sin(t * 7) * 0.15;
 
   const playing = !paused && (mode === 'sail' || mode === 'walk');
   if (playing) readInput();
-  boat.update(dt, t, playing && mode === 'sail' ? input : NO_INPUT, env.wind);
+  const current = world.currents.sample(boat.state.x, boat.state.z, t);
+  boat.update(dt, t, playing && mode === 'sail' ? input : NO_INPUT, env.wind, current);
   if (playing && mode === 'walk') player.update(dt, input);
+  if (playing) updateDiscoveries();
 
   const picked = world.treasure.update(
     dt,
     t,
-    playMode === 'walk' && mode !== 'intro' ? player.state : null,
-    playMode === 'sail' && mode !== 'intro' ? boat.state : null
+    gameMode !== 'fishing-trip' && playMode === 'walk' && mode !== 'intro' ? player.state : null,
+    gameMode !== 'fishing-trip' && playMode === 'sail' && mode !== 'intro' ? boat.state : null
   );
   if (picked.length) onTreasure(picked);
   hunt.tick(dt);
@@ -583,12 +817,20 @@ renderer.setAnimationLoop(() => {
     action,
     frameTime,
     world,
+    gameMode,
     wind: env.wind,
     tide: env.tide,
     weatherLabel: env.label,
     treasure: world.treasure,
     fishing: world.fishing,
     hunt,
+    timedMode: isTimedGameMode(gameMode),
+    modeLabel:
+      gameMode === 'daily-challenge'
+        ? `Daily · ${getDailyRule(world.seed).label}`
+        : GAME_MODES.find((entry) => entry.id === gameMode).label,
+    fishingGoal,
+    discoveries,
     onGallery: rules.onGallery,
     swimming: playMode === 'walk' && rules.isSwimming(player.state.x, player.state.z),
     quality: qualityName,

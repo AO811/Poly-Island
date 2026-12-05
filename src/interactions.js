@@ -1,7 +1,17 @@
 // What pressing E (or tapping the prompt) does right now: dock, go ashore, board,
 // climb the lighthouse, fish, or swim back when the tide has come in around you.
 
-export function createInteractions({ getWorld, rules, boat, player, audio, getMode, getPlayMode, setMode }) {
+export function createInteractions({
+  getWorld,
+  rules,
+  boat,
+  player,
+  audio,
+  getMode,
+  getPlayMode,
+  setMode,
+  onDock = () => {},
+}) {
   function goAshore(x, z) {
     // Face away from the boat, towards the island.
     const ax = x - boat.state.x,
@@ -48,8 +58,10 @@ export function createInteractions({ getWorld, rules, boat, player, audio, getMo
         return {
           label: b.moored ? 'Go ashore' : 'Dock at the jetty',
           run: () => {
-            boat.moorAt(jetty.berth.x, jetty.berth.z, jetty.berth.heading);
-            audio.play.thud();
+            if (!b.moored) {
+              boat.moorAt(jetty.berth.x, jetty.berth.z, jetty.berth.heading);
+              onDock();
+            }
             player.placeAt(jetty.landing.x, jetty.landing.z, jetty.landing.lookAt.x, jetty.landing.lookAt.z);
             setMode('walk');
           },

@@ -171,6 +171,23 @@ export function createAudio() {
         tone({ type: 'triangle', freq: f, dur: 1.1, vol: 0.12, delay: i * 0.09 })
       );
     },
+    catch() {
+      if (!ctx) return;
+      [659, 880, 1175].forEach((freq, i) => tone({ type: 'triangle', freq, dur: 0.28, vol: 0.13, delay: i * 0.07 }));
+    },
+    discovery() {
+      if (!ctx) return;
+      [523, 784, 1046].forEach((freq, i) => tone({ type: 'sine', freq, dur: 0.45, vol: 0.11, delay: i * 0.1 }));
+    },
+    weather() {
+      if (!ctx) return;
+      tone({ type: 'triangle', freq: 330, to: 220, dur: 0.6, vol: 0.12 });
+    },
+    dock() {
+      if (!ctx) return;
+      tone({ type: 'triangle', freq: 180, to: 110, dur: 0.22, vol: 0.24 });
+      noiseHit({ type: 'highpass', freq: 1400, dur: 0.08, vol: 0.08 });
+    },
     fanfare() {
       if (!ctx) return;
       [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) =>

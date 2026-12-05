@@ -7,7 +7,7 @@ const WORLD_HALF = 240; // world units from the centre to the edge of the painte
 const LOCAL_HALF = 100; // how much the small map shows around you
 const RES = 360;
 
-export function createMinimap(canvas) {
+export function createMinimap(canvas, legend) {
   const ctx = canvas.getContext('2d');
   const base = document.createElement('canvas');
   base.width = base.height = RES;
@@ -120,8 +120,28 @@ export function createMinimap(canvas) {
       ctx.stroke();
     }
 
+    // Current lanes: rings show the affected water and arrows show the dominant flow.
+    for (const zone of world.currents.zones) {
+      const [x, y] = toMap(zone.x, zone.z);
+      const radius = (zone.radius / (half * 2)) * size;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(170,235,255,0.65)';
+      ctx.lineWidth = Math.max(1, 1.5 * (LOCAL_HALF / half) * k);
+      ctx.setLineDash([4 * k, 4 * k]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      arrow(
+        x,
+        y,
+        Math.atan2(zone.angleX ?? Math.sin(zone.angle), -(zone.angleZ ?? Math.cos(zone.angle))),
+        5 * k,
+        '#b8efff'
+      );
+    }
+
     // Treasure: hollow until found, then filled with a tick.
-    for (const it of world.treasure.items) {
+    for (const it of world.gameMode === 'fishing-trip' ? [] : world.treasure.items) {
       const [x, y] = toMap(it.x, it.z);
       const r = 3.5 * k;
       ctx.beginPath();
@@ -175,8 +195,16 @@ export function createMinimap(canvas) {
   function toggle() {
     large = !large;
     canvas.classList.toggle('large', large);
+    canvas.setAttribute('aria-pressed', String(large));
+    canvas.setAttribute('aria-label', large ? 'Map. Activate to shrink.' : 'Map. Activate to enlarge.');
+    legend.hidden = !large;
   }
   canvas.addEventListener('click', toggle);
+  canvas.addEventListener('keydown', (event) => {
+    if (event.code !== 'Enter' && event.code !== 'Space') return;
+    event.preventDefault();
+    toggle();
+  });
 
   return { paintTerrain, draw, toggle };
 }
