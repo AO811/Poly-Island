@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ImprovedNoise } from 'three/examples/jsm/math/ImprovedNoise.js';
 import { rand, setSeed } from './rng.js';
+import { STYLE_LEGACY, STYLE_LATEST, planShape, shapedHeight, shapedColor, ISLAND_TYPES } from './islands.js';
 
 // The shape of the world: a main island at the centre, a smaller far isle out to sea,
 // and sandbars that only show at low tide. heightAt() is what everything else samples.
@@ -13,9 +14,17 @@ export const WORLD_RADIUS = 280; // how far the boat may sail from the centre
 const noise = new ImprovedNoise();
 let islands = [];
 let sandbars = [];
+let style = STYLE_LATEST;
 
 export const getIslands = () => islands;
 export const getSandbars = () => sandbars;
+export const getStyle = () => style;
+
+// What kind of island the main one is ('Volcanic isle'...), or null for the legacy style.
+export function islandKind() {
+  const shape = islands[0]?.shape;
+  return shape ? ISLAND_TYPES[shape.type].label : null;
+}
 
 export const smoothstep = (a, b, x) => {
   const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
@@ -24,6 +33,7 @@ export const smoothstep = (a, b, x) => {
 
 // Height of one island at (x, z), or SEA_FLOOR outside it.
 function islandHeight(isl, x, z) {
+  if (isl.shape) return shapedHeight(isl, x, z) + SEA_FLOOR;
   const lx = x - isl.x,
     lz = z - isl.z;
   const d = Math.hypot(lx, lz) / isl.r;
@@ -65,8 +75,10 @@ export function slopeAt(x, z) {
 
 // Start a new world. Call before building anything else for it: everything is drawn
 // from the seeded generator in a fixed order, so a seed always gives the same world.
-export function useSeed(seed) {
+// style: see islands.js. The legacy style's draws must never change, or old links break.
+export function useSeed(seed, worldStyle = STYLE_LATEST) {
   setSeed(seed);
+  style = worldStyle;
   islands = [
     {
       name: 'Poly Isles',
@@ -80,6 +92,7 @@ export function useSeed(seed) {
       base: 5,
     },
   ];
+  if (style !== STYLE_LEGACY) islands[0].shape = planShape(rand, ISLAND_RADIUS);
 
   // The far isle: low, sandy and palm-covered, a proper sail away.
   const a = rand() * Math.PI * 2;
@@ -128,6 +141,15 @@ export const COLORS = {
   snow: new THREE.Color(0xf6f8fb),
 };
 
+// The colour of the ground at (x, z), height h. steep: a slope too steep for plants.
+export function groundColor(x, z, h, steep = false) {
+  if (h >= -0.8) {
+    const isl = islands.find((i) => i.shape && Math.hypot(x - i.x, z - i.z) < i.r);
+    if (isl) return shapedColor(isl, x, z, h, steep);
+  }
+  return colorForHeight(h);
+}
+
 function colorForHeight(h) {
   if (h < -0.8) return COLORS.seabed;
   if (h < 1.2) return COLORS.sand; // includes the tidal zone and sandbar tops
@@ -155,9 +177,23 @@ export function buildTerrain(isl) {
   // one colour per triangle, picked from its average height
   const colors = new Float32Array(pos.count * 3);
   const c = new THREE.Color();
+  const a = new THREE.Vector3(),
+    b = new THREE.Vector3(),
+    n = new THREE.Vector3();
   for (let i = 0; i < pos.count; i += 3) {
     const avg = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
-    c.copy(colorForHeight(avg)).offsetHSL(0, 0, (rand() - 0.5) * 0.04);
+    let base;
+    if (isl.shape) {
+      // Steepness from the triangle's normal: cliffs and crater walls show bare rock.
+      a.fromBufferAttribute(pos, i);
+      b.fromBufferAttribute(pos, i + 1);
+      n.fromBufferAttribute(pos, i + 2);
+      n.sub(b).cross(a.sub(b)).normalize();
+      const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3;
+      const cz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3;
+      base = groundColor(cx, cz, avg, Math.abs(n.y) < 0.7);
+    } else base = colorForHeight(avg);
+    c.copy(base).offsetHSL(0, 0, (rand() - 0.5) * 0.04);
     for (let k = 0; k < 3; k++) colors.set([c.r, c.g, c.b], (i + k) * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));

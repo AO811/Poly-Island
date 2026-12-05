@@ -8,12 +8,12 @@ test('start, set sail, read the clues', async ({ page }) => {
     if (msg.type() === 'error') problems.push(`console error: ${msg.text()}`);
   });
 
-  await page.goto('/?seed=4242');
+  await page.goto('/?seed=4242&v=2');
 
   // The start screen, for island #4242.
   await expect(page.locator('#loading')).toHaveCount(0);
   await expect(page.locator('#start')).toBeVisible();
-  await expect(page.locator('#start-island')).toHaveText('Island #4242');
+  await expect(page.locator('#start-island')).toContainText('Island #4242 · ');
 
   // Set sail: the HUD shows the hunt, moored at the jetty.
   await page.locator('#start-go').click();

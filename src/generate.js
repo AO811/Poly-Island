@@ -1,36 +1,47 @@
 import * as THREE from 'three';
 import { rand } from './rng.js';
-import { useSeed, getIslands, buildTerrain, buildHeightTexture, heightAt } from './world.js';
+import { useSeed, getIslands, buildTerrain, buildHeightTexture, heightAt, islandKind } from './world.js';
+import { STYLE_LEGACY, STYLE_LATEST } from './islands.js';
 import { Obstacles, scatterProps, makeCairn } from './props.js';
 import { createJetty } from './jetty.js';
 import { createLighthouse } from './lighthouse.js';
 import { planTreasure, createTreasure } from './treasure.js';
 import { createFishing } from './fishing.js';
 import { createCurrentField } from './currents.js';
+import { createWildlife } from './animals.js';
 import { writeClue } from './clues.js';
 
 // Build everything that belongs to one seed: terrain, jetty, lighthouse, trees, treasure,
 // fishing spots, and which way the wind starts. Every random draw happens here, in a fixed
 // order, and quality only changes what is drawn, so a seed always gives the same world.
-export function buildWorld(seed, quality) {
-  useSeed(seed);
+// style: which generation of island to build (see islands.js). Old links ask for the legacy one.
+export function buildWorld(seed, quality, style = STYLE_LATEST) {
+  useSeed(seed, style);
   const islands = getIslands();
+  const legacy = style === STYLE_LEGACY;
 
-  const terrains = islands.map((isl) => {
-    const mesh = buildTerrain(isl);
-    mesh.userData.ownsGeometry = true;
-    return mesh;
+  const makeTerrain = () => ({
+    terrains: islands.map((isl) => {
+      const mesh = buildTerrain(isl);
+      mesh.userData.ownsGeometry = true;
+      return mesh;
+    }),
+    heightMaps: islands.map((isl, i) => ({
+      texture: buildHeightTexture(isl, i === 0 ? 256 : 160),
+      x: isl.x,
+      z: isl.z,
+      size: isl.size,
+    })),
   });
-  const heightMaps = islands.map((isl, i) => ({
-    texture: buildHeightTexture(isl, i === 0 ? 256 : 160),
-    x: isl.x,
-    z: isl.z,
-    size: isl.size,
-  }));
 
+  // The legacy order of draws is fixed forever (terrain first); the newer style places the
+  // jetty and lighthouse first.
+  let terrain = legacy ? makeTerrain() : null;
   const jetty = createJetty();
   const lighthouse = createLighthouse(jetty.angle);
   const nearLighthouse = (x, z, r) => Math.hypot(x - lighthouse.x, z - lighthouse.z) < r;
+  terrain ??= makeTerrain();
+  const { terrains, heightMaps } = terrain;
 
   const obstacles = new Obstacles();
   const avoid = (x, z) => jetty.contains(x, z, 2.5) || nearLighthouse(x, z, 5);
@@ -66,6 +77,7 @@ export function buildWorld(seed, quality) {
   const treasure = createTreasure(plan.map((spot) => ({ ...spot, clue: writeClue(spot, clueContext).text })));
   const fishing = createFishing();
   const currents = createCurrentField(seed, islands);
+  const wildlife = createWildlife(seed, { obstacles }); // its own random stream: moves nothing else
 
   // Start with a breeze across the jetty, so you can sail straight off.
   const windAngle = jetty.berth.heading + ((rand() < 0.5 ? 1 : -1) * Math.PI) / 2 + (rand() - 0.5) * 0.6;
@@ -79,11 +91,14 @@ export function buildWorld(seed, quality) {
     cairn,
     treasure.group,
     fishing.group,
-    currents.group
+    currents.group,
+    wildlife.group
   );
 
   return {
     seed,
+    style,
+    kind: islandKind(),
     islands,
     group,
     heightMaps,
@@ -93,6 +108,7 @@ export function buildWorld(seed, quality) {
     treasure,
     fishing,
     currents,
+    wildlife,
     cairn,
     landmarks,
     windAngle,
@@ -105,18 +121,24 @@ export function buildWorld(seed, quality) {
   };
 }
 
+// The highest point of an island, scanning every 2 m.
+function summitOf(isl) {
+  let summit = { x: isl.x, z: isl.z, h: -Infinity };
+  for (let x = isl.x - isl.r; x <= isl.x + isl.r; x += 2) {
+    for (let z = isl.z - isl.r; z <= isl.z + isl.r; z += 2) {
+      const h = heightAt(x, z);
+      if (h > summit.h) summit = { x, z, h };
+    }
+  }
+  return summit;
+}
+
 // Things you can see from a distance and find on the map, for treasure clues.
 // No random draws here: adding or changing landmarks never moves anything else.
 export function findLandmarks({ islands, jetty, lighthouse, cairn }) {
   const main = islands[0];
   const far = islands[1];
-  let summit = { x: main.x, z: main.z, h: -Infinity };
-  for (let x = main.x - main.r; x <= main.x + main.r; x += 2) {
-    for (let z = main.z - main.r; z <= main.z + main.r; z += 2) {
-      const h = heightAt(x, z);
-      if (h > summit.h) summit = { x, z, h };
-    }
-  }
+  const summit = summitOf(main);
   return [
     { name: 'the lighthouse', x: lighthouse.x, z: lighthouse.z, island: main.name, for: ['land', 'sea'] },
     { name: 'the foot of the jetty', x: jetty.start.x, z: jetty.start.z, island: main.name, for: ['land'] },

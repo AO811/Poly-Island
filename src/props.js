@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rand } from './rng.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightAt, slopeAt } from './world.js';
+import { ISLAND_TYPES, groveAt } from './islands.js';
 
 // Trees and rocks. Each kind is merged into one geometry (with vertex colours)
 // and drawn as a single InstancedMesh, so thousands cost a handful of draw calls.
@@ -17,12 +18,14 @@ const ISLAND_MIX = {
 };
 
 // Bake a little hierarchy of meshes into one geometry, keeping each part's colour.
-function bake(group) {
+export function bake(group) {
   group.updateMatrixWorld(true);
   const parts = [];
   group.traverse((o) => {
     if (!o.isMesh) return;
-    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    // Non-indexed throughout: mergeGeometries can't mix indexed (cylinders) and not (icosahedra).
+    let g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    if (g.index) g = g.toNonIndexed();
     const c = o.material.color;
     const colors = new Float32Array(g.attributes.position.count * 3);
     for (let i = 0; i < colors.length; i += 3) colors.set([c.r, c.g, c.b], i);
@@ -78,7 +81,65 @@ function rockGeometry() {
   return bake(rock);
 }
 
-const GEOMETRIES = { pine: pineGeometry(), palm: palmGeometry(), rock: rockGeometry() };
+function broadleafGeometry() {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 2, 5), m(0x6e4a2e));
+  trunk.position.y = 1;
+  g.add(trunk);
+  [
+    [0, 2.9, 0, 1.45, 0x4f9a3a],
+    [0.7, 2.5, 0.3, 1.0, 0x5aa843],
+    [-0.6, 2.6, -0.4, 1.05, 0x468c34],
+    [0.1, 3.6, -0.1, 0.9, 0x5aa843],
+  ].forEach(([x, y, z, r, color]) => {
+    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), m(color));
+    blob.position.set(x, y, z);
+    g.add(blob);
+  });
+  return bake(g);
+}
+
+function bushGeometry() {
+  const g = new THREE.Group();
+  [
+    [0, 0.45, 0, 0.75, 0x3f8a3a],
+    [0.55, 0.35, 0.2, 0.5, 0x4a9a40],
+    [-0.45, 0.3, -0.25, 0.45, 0x377d33],
+  ].forEach(([x, y, z, r, color]) => {
+    const blob = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), m(color));
+    blob.position.set(x, y, z);
+    blob.scale.y = 0.75;
+    g.add(blob);
+  });
+  return bake(g);
+}
+
+// A little clump of flowers. Petals are white so each clump's tint gives its colour.
+function flowerGeometry() {
+  const g = new THREE.Group();
+  [
+    [0, 0, 0.42],
+    [0.3, 0.15, 0.3],
+    [-0.25, 0.22, 0.34],
+    [0.12, -0.3, 0.26],
+  ].forEach(([x, z, h]) => {
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, h, 3), m(0x6fae4a));
+    stem.position.set(x, h / 2, z);
+    const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.17, 0), m(0xffffff));
+    head.position.set(x, h, z);
+    g.add(stem, head);
+  });
+  return bake(g);
+}
+
+const GEOMETRIES = {
+  pine: pineGeometry(),
+  palm: palmGeometry(),
+  rock: rockGeometry(),
+  broadleaf: broadleafGeometry(),
+  bush: bushGeometry(),
+  flower: flowerGeometry(),
+};
 
 // ---- Swaying in the wind ----
 // Shared by every tree; main.js updates them each frame from the same wind the boat feels.
@@ -213,6 +274,7 @@ function instanced(kind, placements, castShadow) {
 // avoid(x, z) -> true for spots that must stay clear (the jetty, the lighthouse...).
 // density (0..1) and shadows come from the quality setting and only affect drawing.
 export function scatterProps(isl, { obstacles, avoid = () => false, density = 1, shadows = true }) {
+  if (isl.shape) return scatterShaped(isl, { obstacles, avoid, density, shadows });
   const mix = ISLAND_MIX[isl.name] ?? ISLAND_MIX['Poly Isles'];
   const area = (isl.r / 60) ** 2;
   const target = (n, m) => Math.round(n * m * area);
@@ -336,4 +398,115 @@ export function makeCairn(isl, obstacles) {
   g.userData.flag = flag;
   obstacles.add(best.x, best.z, 1.2);
   return g;
+}
+
+const FLOWER_COLORS = [
+  [1, 1, 1],
+  [1, 0.85, 0.25],
+  [1, 0.55, 0.75],
+  [0.7, 0.5, 1],
+  [1, 0.4, 0.3],
+];
+
+// Plants on an island of one of the ISLAND_TYPES: trees gather in groves (see groveAt),
+// flowers fill the meadows between them, and bushes grow at the edges.
+function scatterShaped(isl, { obstacles, avoid, density, shadows }) {
+  const t = ISLAND_TYPES[isl.shape.type];
+  const area = (isl.r / 60) ** 2;
+  const lists = {};
+  const grove = (x, z) => groveAt(isl, x, z);
+
+  // accept(h, x, z) may itself draw rand(), to thin plants out by chance.
+  const place = (kind, accept, make, { solid = true, tries = 25 } = {}) => {
+    const count = Math.round((t.plants[kind] ?? 0) * area);
+    const list = (lists[kind] = []);
+    for (let i = 0; i < count * tries && list.length < count; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = Math.sqrt(rand()) * isl.r;
+      const x = isl.x + Math.cos(a) * r,
+        z = isl.z + Math.sin(a) * r;
+      const h = heightAt(x, z);
+      if (!accept(h, x, z) || avoid(x, z)) continue;
+      const p = make(x, h, z);
+      const v = 0.85 + rand() * 0.25;
+      p.tint ??= [v, v + (rand() - 0.5) * 0.12, v];
+      p.drawn = keep(list.length, density);
+      list.push(p);
+      if (solid) obstacles.add(x, z, p.radius, p.drawn);
+    }
+  };
+  const upright = (x, h, z, s, radius) => ({ x, y: h - 0.1, z, rot: rand() * 6.3, sx: s, sy: s, sz: s, radius });
+
+  place(
+    'pine',
+    (h, x, z) => h > 1.5 && h < t.treeline && slopeAt(x, z) < 1.0 && rand() < 0.05 + 0.95 * grove(x, z),
+    (x, h, z) => {
+      const p = upright(x, h, z, 0.6 + rand() * 0.7, 0);
+      p.sy *= 0.85 + rand() * 0.3;
+      p.radius = 0.35 * p.sx;
+      return p;
+    }
+  );
+  place(
+    'broadleaf',
+    (h, x, z) => h > 1.4 && h < Math.min(t.treeline, 8) && slopeAt(x, z) < 0.8 && rand() < 0.05 + 0.95 * grove(x, z),
+    (x, h, z) => {
+      const s = 0.8 + rand() * 0.5;
+      return upright(x, h, z, s, 0.4 * s);
+    }
+  );
+  place(
+    'palm',
+    (h) => h > 0.9 && h < 2.2, // above the high-tide line
+    (x, h, z) => {
+      const s = 0.8 + rand() * 0.5;
+      return upright(x, h, z, s, 0.25 * s);
+    },
+    { tries: 40 }
+  );
+  place(
+    'bush',
+    (h, x, z) => h > 1.3 && h < t.treeline + 1.5 && slopeAt(x, z) < 1.1 && rand() < 0.15 + 0.6 * grove(x, z),
+    (x, h, z) => {
+      const s = 0.6 + rand() * 0.6;
+      return upright(x, h + 0.05, z, s, 0.45 * s);
+    }
+  );
+  place(
+    'rock',
+    (h) => h > -0.5 && h < t.rockTop,
+    (x, h, z) => {
+      const v = t.rockTint * (0.85 + rand() * 0.25);
+      return {
+        x,
+        y: h - 0.1,
+        z,
+        rot: rand() * 6.3,
+        tilt: new THREE.Euler(rand() * 3, 0, rand() * 3),
+        sx: 0.5 + rand(),
+        sy: 0.4 + rand() * 0.6,
+        sz: 0.5 + rand(),
+        radius: 0.8,
+        tint: [v, v, v],
+      };
+    },
+    { tries: 10 }
+  );
+  place(
+    'flower',
+    (h, x, z) => h > 1.4 && h < t.treeline - 1 && slopeAt(x, z) < 0.6 && rand() > grove(x, z),
+    (x, h, z) => {
+      const p = upright(x, h + 0.05, z, 0.8 + rand() * 0.5, 0);
+      p.tint = FLOWER_COLORS[Math.floor(rand() * FLOWER_COLORS.length)];
+      return p;
+    },
+    { solid: false } // you walk through flowers
+  );
+
+  const group = new THREE.Group();
+  for (const kind of Object.keys(lists)) {
+    const drawn = lists[kind].filter((p) => p.drawn);
+    if (drawn.length) group.add(instanced(kind, drawn, kind !== 'flower' && (shadows || kind === 'rock')));
+  }
+  return group;
 }

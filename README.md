@@ -23,6 +23,8 @@ Sail, explore and hunt for treasure on a low-poly island that's generated fresh 
   Stuck? A hint marks a search area on the map, but adds 30 seconds to your time. The clock starts when you first move. When you've found everything, a result card sums up your run and **Share result** copies it with a link that challenges a friend to beat your time.
 
 - **Play today's island.** Everyone gets the same island each day (by UTC date). You can also roll a random one, or open any island by number.
+- **Every island is different.** Each is a forest, highland, volcanic or meadow isle with its own shape: bays and headlands, a ridge of peaks above sea cliffs, or a cone with a crater. Trees gather in groves with open meadows and flowers between them.
+- **Meet the wildlife.** Crabs scuttle along the beaches, deer and rabbits graze in the meadows, goats keep to the high rocks and birds take off as you come near. Dolphins sometimes swim alongside the boat, fireflies come out at night, and everything takes shelter in the rain.
 - **Sail to the Far Isle,** a low, palm-covered island a long sail away. Find it on the map (**M**).
 - **Fish** at the rippling spots in the shallows, from the boat or the shore. Wait for a bite, then strike before it gets away. Six species, from sardines to the legendary golden grouper, are recorded in your **fish journal** (**J**).
 - **Climb the lighthouse** for a view across the island. At night its beam sweeps the sea.
@@ -117,6 +119,7 @@ Every push and pull request runs lint, the format check, the unit tests, the bui
 | Option           | What it does                                                                                                                     |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `?seed=4242`     | Rebuilds island #4242: the same terrain, trees, jetty, lighthouse, treasure and fishing spots. Without it you get today's island |
+| `&v=2`           | Which style of island to build. New links include it; a link without it (shared before island types) opens the original style    |
 | `?mode=explore`  | Starts in `explore`, `treasure-hunt`, `storm-run`, `fishing-trip` or `daily-challenge` mode. Defaults to `treasure-hunt`         |
 | `&beat=252`      | A time to beat, in seconds. Share links add this after you've finished a hunt                                                    |
 | `?time=0.9`      | Start at a time of day (0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset)                                                 |
@@ -127,29 +130,31 @@ Every push and pull request runs lint, the format check, the unit tests, the bui
 
 ## How it works
 
-| File                                                                     | What it does                                                                                                     |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| [`src/main.js`](src/main.js)                                             | Sets up the renderer and scene, switches between sailing, walking and free camera, and runs the main loop        |
-| [`src/generate.js`](src/generate.js)                                     | Builds a whole world from a seed, in a fixed order so it always comes out the same                               |
-| [`src/rng.js`](src/rng.js)                                               | Seeded random numbers (mulberry32)                                                                               |
-| [`src/world.js`](src/world.js)                                           | Island and sandbar shapes (layered Perlin noise with a radial falloff), flat-shaded terrain, and height textures |
-| [`src/rules.js`](src/rules.js)                                           | Where you can stand, wade, swim and sail, taking the tide into account                                           |
-| [`src/environment.js`](src/environment.js)                               | Weather, wind, tides, rain, lightning, clouds and birds                                                          |
-| [`src/water.js`](src/water.js)                                           | Waves moved on the GPU, shallow-water colour, shoreline foam, sky reflection and sun glint                       |
-| [`src/sky.js`](src/sky.js)                                               | Gradient sky dome with sun and moon, stars, overcast skies, and the sun/moon light                               |
-| [`src/props.js`](src/props.js)                                           | Thousands of trees and rocks drawn in batches (instanced), swaying in the wind, plus collision                   |
-| [`src/boat.js`](src/boat.js)                                             | Sailing physics: the wind curve, steering, hull collision at several points, rocking on the waves, and the wake  |
-| [`src/player.js`](src/player.js)                                         | First-person walking: mouse look, gravity and jumping, and following the ground                                  |
-| [`src/interactions.js`](src/interactions.js)                             | What **E** does right now: dock, go ashore, dig, board, climb, fish                                              |
-| [`src/jetty.js`](src/jetty.js), [`src/lighthouse.js`](src/lighthouse.js) | Pick a good spot on the coast and build there                                                                    |
-| [`src/treasure.js`](src/treasure.js), [`src/hunt.js`](src/hunt.js)       | Where treasure goes, buried chests and digging, hints, and the timed hunt                                        |
-| [`src/clues.js`](src/clues.js)                                           | Clues written from the landmarks near each treasure, in compass points and metres                                |
-| [`src/tips.js`](src/tips.js)                                             | Coaching for new players, such as what to do when you're sailing straight into the wind                          |
-| [`src/fishing.js`](src/fishing.js)                                       | Fishing spots, bites and catches                                                                                 |
-| [`src/save.js`](src/save.js), [`src/settings.js`](src/settings.js)       | Progress, the fish journal and settings in `localStorage`; the daily seed; quality presets                       |
-| [`src/hud.js`](src/hud.js), [`src/menus.js`](src/menus.js)               | The heads-up display and clue list, start screen, pause menu, journal and result card                            |
-| [`src/audio.js`](src/audio.js)                                           | All sound, synthesised with the Web Audio API                                                                    |
-| [`src/minimap.js`](src/minimap.js), [`src/touch.js`](src/touch.js)       | The map, and touch controls                                                                                      |
+| File                                                                     | What it does                                                                                                                            |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| [`src/main.js`](src/main.js)                                             | Sets up the renderer and scene, switches between sailing, walking and free camera, and runs the main loop                               |
+| [`src/generate.js`](src/generate.js)                                     | Builds a whole world from a seed, in a fixed order so it always comes out the same                                                      |
+| [`src/rng.js`](src/rng.js)                                               | Seeded random numbers (mulberry32)                                                                                                      |
+| [`src/world.js`](src/world.js)                                           | Island and sandbar shapes (layered Perlin noise with a radial falloff), flat-shaded terrain, and height textures                        |
+| [`src/islands.js`](src/islands.js)                                       | Island types (forest, highland, volcanic, meadow): their shapes, colours, plants and groves, and the island styles                      |
+| [`src/animals.js`](src/animals.js)                                       | Wildlife: placement by habitat, wandering, grazing, fleeing and flying, dolphins and fireflies; each moving part is one instanced batch |
+| [`src/rules.js`](src/rules.js)                                           | Where you can stand, wade, swim and sail, taking the tide into account                                                                  |
+| [`src/environment.js`](src/environment.js)                               | Weather, wind, tides, rain, lightning, clouds and birds                                                                                 |
+| [`src/water.js`](src/water.js)                                           | Waves moved on the GPU, shallow-water colour, shoreline foam, sky reflection and sun glint                                              |
+| [`src/sky.js`](src/sky.js)                                               | Gradient sky dome with sun and moon, stars, overcast skies, and the sun/moon light                                                      |
+| [`src/props.js`](src/props.js)                                           | Thousands of trees, bushes, flowers and rocks drawn in batches (instanced), swaying in the wind, plus collision                         |
+| [`src/boat.js`](src/boat.js)                                             | Sailing physics: the wind curve, steering, hull collision at several points, rocking on the waves, and the wake                         |
+| [`src/player.js`](src/player.js)                                         | First-person walking: mouse look, gravity and jumping, and following the ground                                                         |
+| [`src/interactions.js`](src/interactions.js)                             | What **E** does right now: dock, go ashore, dig, board, climb, fish                                                                     |
+| [`src/jetty.js`](src/jetty.js), [`src/lighthouse.js`](src/lighthouse.js) | Pick a good spot on the coast and build there                                                                                           |
+| [`src/treasure.js`](src/treasure.js), [`src/hunt.js`](src/hunt.js)       | Where treasure goes, buried chests and digging, hints, and the timed hunt                                                               |
+| [`src/clues.js`](src/clues.js)                                           | Clues written from the landmarks near each treasure, in compass points and metres                                                       |
+| [`src/tips.js`](src/tips.js)                                             | Coaching for new players, such as what to do when you're sailing straight into the wind                                                 |
+| [`src/fishing.js`](src/fishing.js)                                       | Fishing spots, bites and catches                                                                                                        |
+| [`src/save.js`](src/save.js), [`src/settings.js`](src/settings.js)       | Progress, the fish journal and settings in `localStorage`; the daily seed; quality presets                                              |
+| [`src/hud.js`](src/hud.js), [`src/menus.js`](src/menus.js)               | The heads-up display and clue list, start screen, pause menu, journal and result card                                                   |
+| [`src/audio.js`](src/audio.js)                                           | All sound, synthesised with the Web Audio API                                                                                           |
+| [`src/minimap.js`](src/minimap.js), [`src/touch.js`](src/touch.js)       | The map, and touch controls                                                                                                             |
 
 The tests in [`test/`](test/) check that the game holds together:
 

@@ -14,6 +14,7 @@ export function createMenus({
   onPause,
   onSettings,
   onIsland,
+  islandKind, // () -> the current island type, for the start screen
   onRestart,
   onShare,
   onShareResult = () => {},
@@ -102,7 +103,9 @@ export function createMenus({
   // ---- Start screen ----
   function updateStartDetails({ seed, best, challenge }) {
     const date = new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' });
-    $('start-island').textContent = isDailySeed(seed) ? `Today's island · ${date}` : `Island #${seed}`;
+    const name = isDailySeed(seed) ? `Today's island · ${date}` : `Island #${seed}`;
+    const kind = islandKind?.();
+    $('start-island').textContent = kind ? `${name} · ${kind}` : name;
     const lines = [];
     if (challenge) lines.push(`A friend found every treasure in ${formatTime(challenge)}. Can you beat it?`);
     if (best !== null) lines.push(`Your best: ${formatTime(best)}`);

@@ -18,6 +18,7 @@ import { createTouchControls } from './touch.js';
 import { loadSettings, saveSettings, detectQuality, QUALITY, QUALITY_ORDER } from './settings.js';
 import { recordCatch, dailySeed, formatTime, isDailySeed } from './save.js';
 import { createTips } from './tips.js';
+import { STYLE_LEGACY, STYLE_LATEST } from './islands.js';
 import { createOrientationGate } from './orientation.js';
 import { createKeyboard, emptyInput, isMoving } from './keyboard.js';
 import { createCameraRig } from './cameras.js';
@@ -307,15 +308,22 @@ const cameras = createCameraRig(camera);
 
 // ---------- Building islands ----------
 const initialSeed = parseInt(params.get('seed'), 10) > 0 ? parseInt(params.get('seed'), 10) : dailySeed();
+// Links from before island types (a seed but no v=) keep their original island.
+const initialStyle =
+  params.has('seed') && (!params.has('v') || params.get('v') === String(STYLE_LEGACY)) ? STYLE_LEGACY : STYLE_LATEST;
+
+// Saved progress is per island: the same number in another style is another island.
+const progressKey = (seed, style) => (style === STYLE_LEGACY ? seed : `${seed}v${style}`);
 
 // keepPlace: rebuild in place (e.g. after a quality change) without moving the boat or you.
-function generate(seed, { keepPlace = false } = {}) {
+// style: STYLE_LATEST for new islands; rebuilding the current one passes world.style.
+function generate(seed, { keepPlace = false, style = STYLE_LATEST } = {}) {
   hunt.save();
   if (world) {
     scene.remove(world.group);
     world.dispose();
   }
-  world = buildWorld(seed, quality);
+  world = buildWorld(seed, quality, style);
   scene.add(world.group);
   water.setHeightMaps(world.heightMaps);
   world.fishing.onEvent(onFishingEvent);
@@ -330,14 +338,16 @@ function generate(seed, { keepPlace = false } = {}) {
     }
   }
 
-  hunt.load(seed, world.treasure);
+  hunt.load(progressKey(seed, style), world.treasure);
   world.treasure.group.visible = gameMode !== 'fishing-trip';
   hud.minimap.paintTerrain();
-  hud.setIsland(seed);
+  hud.setIsland(seed, world.kind);
 
   // Put the seed in the address bar so the link rebuilds this exact island.
   const url = new URL(location.href);
   url.searchParams.set('seed', seed);
+  if (style === STYLE_LEGACY) url.searchParams.delete('v');
+  else url.searchParams.set('v', style);
   if (seed !== initialSeed) url.searchParams.delete('beat');
   history.replaceState(null, '', url);
 }
@@ -354,7 +364,7 @@ function changeIsland(seed, { stayOnStart = false } = {}) {
   if (stayOnStart) menus.showStart({ seed: s, best: hunt.best, challenge: hunt.challenge, mode: gameMode });
   else {
     setMode('sail');
-    hud.toast(`Welcome to island #${s}`);
+    hud.toast(world.kind ? `Welcome to island #${s}, a ${world.kind.toLowerCase()}` : `Welcome to island #${s}`);
   }
 }
 
@@ -414,10 +424,11 @@ function changeGameMode(nextMode) {
   hunt = createHunt(gameMode, { timed: isTimedGameMode(gameMode) });
   fishingGoal = createFishingGoal();
   discoveries = createDiscoveryTracker();
-  const seed = gameMode === 'daily-challenge' ? dailySeed() : world.seed;
+  const daily = gameMode === 'daily-challenge';
+  const seed = daily ? dailySeed() : world.seed;
   menus.setGameMode(next, seed);
   params.delete('beat');
-  generate(seed);
+  generate(seed, { style: daily ? STYLE_LATEST : world.style });
   resetRunClock();
   applyModeEnvironment(seed);
   setModeChallenge(seed);
@@ -598,7 +609,7 @@ function applyQuality(name, { rebuild }) {
   env.setRainCount(quality.rain);
   water.setDetail(quality.water);
   // Tree density needs the world rebuilt (same seed, same places, just more or fewer drawn).
-  if (rebuild && world) generate(world.seed, { keepPlace: true });
+  if (rebuild && world) generate(world.seed, { keepPlace: true, style: world.style });
 }
 
 const menus = createMenus({
@@ -621,12 +632,13 @@ const menus = createMenus({
     if ('showFps' in change) hud.setShowFps(settings.showFps);
   },
   onIsland: (seed, opts) => changeIsland(seed, opts),
+  islandKind: () => world?.kind ?? null,
   onModeChange: changeGameMode,
   onRestart: () => {
     hunt.reset();
     fishingGoal = createFishingGoal();
     discoveries = createDiscoveryTracker();
-    generate(world.seed);
+    generate(world.seed, { style: world.style });
     resetRunClock();
     applyModeEnvironment(world.seed);
     setModeChallenge(world.seed);
@@ -688,7 +700,7 @@ function resetRunClock() {
   env.aimWind(world.windAngle, simTime);
 }
 
-generate(initialSeed);
+generate(initialSeed, { style: initialStyle });
 document.getElementById('loading')?.remove();
 resetRunClock();
 applyModeEnvironment(initialSeed);
@@ -718,6 +730,7 @@ function coach(dt) {
       6
     );
   }
+  if (world.wildlife.dolphins) tips.once('dolphins', 'Dolphins are swimming with the boat!', 4);
   // Sailing straight into the wind gets you nowhere: say so, and how to fix it.
   ironsTime = mode === 'sail' && input.forward && b.pointOfSail === 'In irons' ? ironsTime + dt : 0;
   if (ironsTime > 2.5) {
@@ -770,6 +783,14 @@ renderer.setAnimationLoop(() => {
   world.lighthouse.setNight(night);
   world.lighthouse.update(t);
   world.currents.update(t);
+  world.wildlife.update(dt, t, {
+    camera: camera.position,
+    player: !paused && playMode === 'walk' && mode !== 'intro' ? player.state : null,
+    boat: boat.state,
+    sailing: playMode === 'sail' && !boat.state.moored && mode !== 'intro',
+    night,
+    rain: weather.rain,
+  });
   const flag = world.cairn.userData.flag;
   flag.rotation.y = Math.atan2(Math.cos(env.wind.angle), -Math.sin(env.wind.angle)) + Math.sin(t * 7) * 0.15;
 

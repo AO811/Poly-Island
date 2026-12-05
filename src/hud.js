@@ -109,8 +109,10 @@ export function createHud({ onHint = () => {} } = {}) {
     el.fps.hidden = !on;
   }
 
-  function setIsland(seed) {
-    setText(el.island, isDailySeed(seed) ? `Today's island #${seed}` : `Island #${seed}`);
+  // kind: the island type ('Volcanic isle'), or null for the legacy style.
+  function setIsland(seed, kind = null) {
+    const name = isDailySeed(seed) ? `Today's island #${seed}` : `Island #${seed}`;
+    setText(el.island, kind ? `${name} · ${kind}` : name);
   }
 
   const camDir = new THREE.Vector3();

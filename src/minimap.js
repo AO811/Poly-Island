@@ -1,4 +1,4 @@
-import { heightAt, getIslands } from './world.js';
+import { heightAt, getIslands, groundColor } from './world.js';
 import { searchArea } from './treasure.js';
 
 // A north-up map. Small: a window centred on you. Large (click it or press M): the whole world,
@@ -19,6 +19,7 @@ export function createMinimap(canvas, legend) {
   function paintTerrain() {
     const g = base.getContext('2d');
     const img = g.createImageData(RES, RES);
+    const land = new Map(); // the same few colours over and over: convert each once
     for (let j = 0; j < RES; j++) {
       for (let i = 0; i < RES; i++) {
         const x = (i / RES - 0.5) * 2 * WORLD_HALF;
@@ -28,11 +29,15 @@ export function createMinimap(canvas, legend) {
         if (h < -2.5) c = [26, 92, 150];
         else if (h < -0.8) c = [44, 140, 180];
         else if (h < 0) c = [96, 200, 196];
-        else if (h < 1.2) c = [236, 214, 150];
-        else if (h < 5) c = [110, 176, 74];
-        else if (h < 9.5) c = [72, 132, 58];
-        else if (h < 13) c = [140, 132, 120];
-        else c = [245, 247, 250];
+        else {
+          // The terrain's own colours, so each island type and its groves show.
+          const col = groundColor(x, z, h);
+          c = land.get(col);
+          if (!c) {
+            const hex = col.getHex();
+            land.set(col, (c = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255]));
+          }
+        }
         img.data.set([c[0], c[1], c[2], 255], (j * RES + i) * 4);
       }
     }
