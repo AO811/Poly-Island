@@ -1,18 +1,49 @@
 import { SPECIES, formatKg } from './fishing.js';
 import { loadJournal, formatTime, isDailySeed, dailySeed } from './save.js';
+import { GAME_MODES, getDailyRule, normalizeGameMode } from './game-modes.js';
 
 // The start screen, the pause menu (with settings), and the fish journal.
 // All game actions go through the callbacks passed in.
 
 const $ = (id) => document.getElementById(id);
 
-export function createMenus({ settings, onStart, onResume, onPause, onSettings, onIsland, onRestart, onShare }) {
+export function createMenus({
+  settings,
+  onStart,
+  onResume,
+  onPause,
+  onSettings,
+  onIsland,
+  onRestart,
+  onShare,
+  onModeChange,
+}) {
   const start = $('start');
   const pause = $('pause');
   const journal = $('journal');
+  const startMode = $('start-mode');
+  const pauseMode = $('pause-mode');
+  const modeDescription = $('mode-description');
+  const options = GAME_MODES.map((mode) => `<option value="${mode.id}">${mode.label}</option>`).join('');
+  startMode.innerHTML = options;
+  pauseMode.innerHTML = options;
+  function setSelectedMode(mode, seed) {
+    const selected = normalizeGameMode(mode);
+    startMode.value = selected;
+    pauseMode.value = selected;
+    modeDescription.textContent = GAME_MODES.find((entry) => entry.id === selected).description;
+    if (selected === 'daily-challenge' && seed !== undefined) {
+      modeDescription.textContent = `Daily challenge: ${getDailyRule(seed).label}. Find every treasure.`;
+    }
+    $('start-random').hidden = selected === 'daily-challenge';
+    $('menu-random').hidden = selected === 'daily-challenge';
+  }
+  startMode.addEventListener('change', () => onModeChange(startMode.value));
+  pauseMode.addEventListener('change', () => onModeChange(pauseMode.value));
 
   // ---- Start screen ----
-  function showStart({ seed, best, challenge }) {
+  function showStart({ seed, best, challenge, mode }) {
+    setSelectedMode(mode, seed);
     const date = new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' });
     $('start-island').textContent = isDailySeed(seed) ? `Today's island · ${date}` : `Island #${seed}`;
     const lines = [];
@@ -68,6 +99,7 @@ export function createMenus({ settings, onStart, onResume, onPause, onSettings, 
   function openPause() {
     if (!start.hidden || !pause.hidden) return;
     fillForm();
+    pauseMode.value = startMode.value;
     pause.hidden = false;
     onPause(true);
     $('resume').focus();
@@ -96,6 +128,7 @@ export function createMenus({ settings, onStart, onResume, onPause, onSettings, 
     closePause();
     onRestart();
   });
+  $('menu-restart').textContent = 'Restart run';
   $('menu-share').addEventListener('click', () => onShare());
   $('open-journal').addEventListener('click', () => openJournal());
 
@@ -129,6 +162,7 @@ export function createMenus({ settings, onStart, onResume, onPause, onSettings, 
   return {
     showStart,
     hideStart,
+    setGameMode: setSelectedMode,
     openPause,
     closePause,
     openJournal,

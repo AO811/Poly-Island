@@ -114,6 +114,10 @@
       #timer-text {
         color: #ffe9b0;
       }
+      #mode-text {
+        color: #c8efff;
+        font-weight: 600;
+      }
       #conditions-text {
         color: #cfe6ff;
       }
@@ -196,6 +200,26 @@
       #toast.show {
         opacity: 1;
         transform: translate(-50%, 0);
+      }
+      #toast.event-catch {
+        color: #9fe3ff;
+      }
+      #toast.event-weather {
+        color: #cfe6ff;
+      }
+      #toast.event-dock {
+        color: #e8c99a;
+      }
+      #toast.event-discovery {
+        color: #9fe08f;
+      }
+      #toast.event-goal.show {
+        animation: toast-glow 0.8s ease-in-out 2;
+      }
+      @keyframes toast-glow {
+        50% {
+          filter: brightness(1.7);
+        }
       }
       #crosshair {
         position: fixed;
@@ -287,6 +311,30 @@
       .tagline {
         font-size: 16px;
       }
+      .mode-picker,
+      .settings-label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .mode-picker {
+        justify-content: center;
+        margin: 12px 0;
+      }
+      .mode-picker select,
+      .settings-label select {
+        padding: 8px;
+        border: 0;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.15);
+        color: #fff;
+        font: inherit;
+      }
+      .mode-picker select option,
+      .settings-label select option {
+        color: #000;
+      }
       #start-island {
         font-weight: 600;
         color: #fff;
@@ -294,6 +342,10 @@
       }
       #start-best {
         color: #ffd76a;
+      }
+      #mode-description {
+        margin: 8px 0 14px;
+        font-size: 13px;
       }
       .card button {
         padding: 10px 16px;
@@ -539,6 +591,7 @@
       <div id="stats">
         <div id="wind-text"></div>
         <div id="sail-text"></div>
+        <div id="mode-text"></div>
         <div id="treasure-text"></div>
         <div id="timer-text"></div>
         <div id="conditions-text"></div>
@@ -546,10 +599,10 @@
         <div id="seed-text"></div>
       </div>
     </div>
-    <canvas id="minimap" title="Map (M)"></canvas>
+    <canvas id="minimap" title="Map (M) · dashed blue rings show changing currents"></canvas>
 
     <div id="prompt" class="glass" hidden></div>
-    <div id="toast" class="glass"></div>
+    <div id="toast" class="glass" role="status" aria-live="polite"></div>
     <div id="crosshair" hidden></div>
     <div id="lock-hint" class="glass" hidden>Click to look around</div>
     <div id="hint"></div>
@@ -563,6 +616,11 @@
       <div class="card">
         <h1>Poly Isles</h1>
         <p class="tagline">Sail, explore and hunt for treasure.</p>
+        <label class="mode-picker"
+          >Game mode
+          <select id="start-mode"></select>
+        </label>
+        <p id="mode-description" class="help"></p>
         <p id="start-island"></p>
         <p id="start-best" hidden></p>
         <button id="start-go" class="primary">Set sail</button>
@@ -595,6 +653,10 @@
           <button id="menu-random">Random island</button>
           <button id="menu-restart">Restart hunt</button>
         </div>
+        <label class="settings-label"
+          >Game mode
+          <select id="pause-mode"></select>
+        </label>
         <h3>Settings</h3>
         <div class="settings">
           <label

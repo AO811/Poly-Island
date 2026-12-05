@@ -14,6 +14,7 @@ export function createHud() {
     arrow: $('arrow'),
     wind: $('wind-text'),
     sail: $('sail-text'),
+    mode: $('mode-text'),
     treasure: $('treasure-text'),
     timer: $('timer-text'),
     conditions: $('conditions-text'),
@@ -24,9 +25,11 @@ export function createHud() {
   const minimap = createMinimap($('minimap'));
 
   let toastTimer = 0;
-  function toast(text, seconds = 2.5) {
+  function toast(text, seconds = 2.5, kind = '') {
+    el.toast.className = 'glass';
     el.toast.textContent = text;
     el.toast.classList.add('show');
+    if (kind) el.toast.classList.add(`event-${kind}`);
     toastTimer = seconds;
   }
 
@@ -63,23 +66,38 @@ export function createHud() {
       s.playMode === 'sail'
         ? b.moored
           ? 'Moored'
-          : `${Math.abs(b.speed).toFixed(1)} kn · ${b.pointOfSail}`
+          : `${Math.abs(b.speed).toFixed(1)} kn · ${b.pointOfSail}` +
+            (b.currentAlong > 0.35 ? ' · with current' : b.currentAlong < -0.35 ? ' · against current' : '')
         : s.onGallery
           ? 'Up the lighthouse'
           : s.swimming
             ? 'Swimming!'
             : 'On foot';
 
-    el.treasure.textContent = `Treasure ${s.treasure.found} / ${s.treasure.total}`;
+    el.mode.textContent = s.modeLabel;
+    el.treasure.textContent =
+      s.gameMode === 'explore'
+        ? `Discoveries ${s.discoveries.found} / ${s.discoveries.total}`
+        : s.gameMode === 'fishing-trip'
+          ? `Fishing trip ${s.fishingGoal.caught} / ${s.fishingGoal.target}`
+          : `Treasure ${s.treasure.found} / ${s.treasure.total}`;
     const h = s.hunt;
-    el.timer.textContent = h.done
-      ? `Found all in ${formatTime(h.elapsed)}` +
-        (h.best !== null && h.best < h.elapsed - 0.5 ? ` · best ${formatTime(h.best)}` : '')
-      : h.started
-        ? `⏱ ${formatTime(h.elapsed)}` + (h.challenge ? ` / beat ${formatTime(h.challenge)}` : '')
-        : h.challenge
-          ? `Beat ${formatTime(h.challenge)}`
-          : '⏱ starts when you move';
+    el.timer.textContent = s.timedMode
+      ? h.done
+        ? `Found all in ${formatTime(h.elapsed)}` +
+          (h.best !== null && h.best < h.elapsed - 0.5 ? ` · best ${formatTime(h.best)}` : '')
+        : h.started
+          ? `⏱ ${formatTime(h.elapsed)}` + (h.challenge ? ` / beat ${formatTime(h.challenge)}` : '')
+          : h.challenge
+            ? `Beat ${formatTime(h.challenge)}`
+            : '⏱ starts when you move'
+      : s.gameMode === 'fishing-trip'
+        ? s.fishingGoal.complete
+          ? 'Trip complete!'
+          : 'Catch five fish'
+        : s.gameMode === 'explore'
+          ? 'No timer · explore at your pace'
+          : '';
 
     const tideWord =
       s.tide.level > 0.35
@@ -125,6 +143,7 @@ export function createHud() {
       mapTimer = 0.1; // 10 fps is plenty for a map
       minimap.draw({
         ...s.world,
+        gameMode: s.gameMode,
         boat: s.boat,
         player: s.player,
         playMode: s.playMode,

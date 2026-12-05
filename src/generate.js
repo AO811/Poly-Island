@@ -6,6 +6,7 @@ import { createJetty } from './jetty.js';
 import { createLighthouse } from './lighthouse.js';
 import { planTreasure, createTreasure } from './treasure.js';
 import { createFishing } from './fishing.js';
+import { createCurrentField } from './currents.js';
 
 // Build everything that belongs to one seed: terrain, jetty, lighthouse, trees, treasure,
 // fishing spots, and which way the wind starts. Every random draw happens here, in a fixed
@@ -47,12 +48,22 @@ export function buildWorld(seed, quality) {
     planTreasure((x, z) => !jetty.contains(x, z, 3) && !nearLighthouse(x, z, 5) && !obstacles.near(x, z, 1.0))
   );
   const fishing = createFishing();
+  const currents = createCurrentField(seed, islands);
 
   // Start with a breeze across the jetty, so you can sail straight off.
   const windAngle = jetty.berth.heading + ((rand() < 0.5 ? 1 : -1) * Math.PI) / 2 + (rand() - 0.5) * 0.6;
 
   const group = new THREE.Group();
-  group.add(...terrains, jetty.group, lighthouse.group, ...propGroups, cairn, treasure.group, fishing.group);
+  group.add(
+    ...terrains,
+    jetty.group,
+    lighthouse.group,
+    ...propGroups,
+    cairn,
+    treasure.group,
+    fishing.group,
+    currents.group
+  );
 
   return {
     seed,
@@ -64,6 +75,7 @@ export function buildWorld(seed, quality) {
     obstacles,
     treasure,
     fishing,
+    currents,
     cairn,
     windAngle,
     dispose() {

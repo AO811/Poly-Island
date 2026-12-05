@@ -8,7 +8,7 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 
-const { dailySeed, formatTime, loadIsland, recordCatch, loadJournal } = await import('../src/save.js');
+const { dailySeed, formatTime, loadIsland, saveIsland, recordCatch, loadJournal } = await import('../src/save.js');
 const { createHunt } = await import('../src/hunt.js');
 
 // Stand-in for the treasure object the game passes to the hunt.
@@ -40,6 +40,13 @@ describe('save', () => {
     expect(recordCatch('Snapper', 1)).toMatchObject({ first: false, record: false });
     expect(recordCatch('Snapper', 3)).toMatchObject({ record: true });
     expect(loadJournal().Snapper).toMatchObject({ count: 3, bestKg: 3 });
+  });
+
+  it('keeps each gameplay mode progress separate from treasure hunt saves', () => {
+    saveIsland(42, { found: [1], elapsed: 9, started: true, best: 9 });
+    saveIsland(42, { found: [2], elapsed: 5, started: true, best: 5 }, 'storm-run');
+    expect(loadIsland(42).found).toEqual([1]);
+    expect(loadIsland(42, 'storm-run').found).toEqual([2]);
   });
 });
 
@@ -87,5 +94,18 @@ describe('treasure hunt', () => {
     hunt.tick(45);
     t.foundIds = [0];
     expect(hunt.found(t).beatChallenge).toBe(true);
+  });
+
+  it('keeps untimed mode progress without starting a timer or recording a time', () => {
+    const explore = createHunt('explore', { timed: false });
+    const t = fakeTreasure(1);
+    explore.load(10, t);
+    explore.start();
+    explore.tick(30);
+    expect(explore.started).toBe(false);
+    expect(explore.elapsed).toBe(0);
+    t.foundIds = [0];
+    expect(explore.found(t).newBest).toBe(false);
+    expect(explore.best).toBe(null);
   });
 });

@@ -156,6 +156,8 @@ export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius 
     offWind: 90, // degrees between bow and where the wind comes from
     efficiency: 1,
     pointOfSail: '',
+    current: 0,
+    currentAlong: 0,
   };
 
   const MAX_SPEED = 16;
@@ -220,12 +222,16 @@ export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius 
   }
 
   // input: { forward, back, left, right } — wind: { angle, strength }
-  function update(dt, t, input, wind) {
+  function update(dt, t, input, wind, current = { x: 0, z: 0 }) {
     // Where is the wind relative to the bow?
     const rel = wrapAngle(wind.angle - state.heading); // direction it blows towards, boat-relative
     state.offWind = Math.abs(wrapAngle(state.heading - (wind.angle + Math.PI))) * THREE.MathUtils.RAD2DEG;
     state.efficiency = sailEfficiency(state.offWind);
     state.pointOfSail = pointOfSail(state.offWind);
+    const fx = -Math.sin(state.heading);
+    const fz = -Math.cos(state.heading);
+    state.current = Math.hypot(current.x, current.z);
+    state.currentAlong = current.x * fx + current.z * fz;
 
     if (state.moored && (input.forward || input.back || input.left || input.right)) state.moored = false;
 
@@ -246,8 +252,8 @@ export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius 
       if (!hullHits(state.x, state.z, newHeading, state.x, state.z, state.heading)) state.heading = newHeading;
 
       // Move, unless that would run us aground or off the edge of the world.
-      const nx = state.x - Math.sin(state.heading) * state.speed * dt;
-      const nz = state.z - Math.cos(state.heading) * state.speed * dt;
+      const nx = state.x + (fx * state.speed + current.x) * dt;
+      const nz = state.z + (fz * state.speed + current.z) * dt;
       if (hullHits(nx, nz, state.heading, state.x, state.z, state.heading) || Math.hypot(nx, nz) > worldRadius) {
         state.speed *= -0.3; // bump
       } else {
@@ -257,8 +263,6 @@ export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius 
     }
 
     // Float on the waves: sample bow/stern and port/starboard for tilt.
-    const fx = -Math.sin(state.heading),
-      fz = -Math.cos(state.heading);
     const bow = waveHeight(state.x + fx * 2, state.z + fz * 2, t);
     const stern = waveHeight(state.x - fx * 2, state.z - fz * 2, t);
     const port = waveHeight(state.x + fz * 0.9, state.z - fx * 0.9, t);

@@ -263,6 +263,16 @@ export function createEnvironment(scene, { rainCount = 3000, onThunder = () => {
       forced = true;
       Object.assign(now, WEATHER[name]);
     },
+    resetWeather() {
+      target = 'clear';
+      forced = false;
+      nextChange = 60 + Math.random() * 60;
+      Object.assign(now, WEATHER.clear);
+    },
+    resetTide(t = 0) {
+      lastT = t;
+      tide.phase = Math.random() * Math.PI * 2;
+    },
     // Jump the tide to a level from -1 (low water) to 1 (high water), rising.
     setTide(f) {
       const target = Math.asin(Math.max(-1, Math.min(1, f)));

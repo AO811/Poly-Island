@@ -4,7 +4,7 @@ import { loadIsland, saveIsland, resetIsland } from './save.js';
 // stops at the last treasure, and the progress and best time kept between visits.
 // A shared link can carry a time to beat (?beat=252).
 
-export function createHunt() {
+export function createHunt(mode = 'treasure-hunt', { timed = true } = {}) {
   let seed = null;
   let progress = null;
   let total = 0;
@@ -12,7 +12,7 @@ export function createHunt() {
   let challenge = null;
 
   function save() {
-    if (seed !== null) saveIsland(seed, progress);
+    if (seed !== null) saveIsland(seed, progress, mode);
   }
 
   return {
@@ -20,7 +20,7 @@ export function createHunt() {
     load(newSeed, treasure) {
       seed = newSeed;
       total = treasure.total;
-      progress = loadIsland(seed);
+      progress = loadIsland(seed, mode);
       treasure.restore(progress.found);
     },
     setChallenge(seconds) {
@@ -48,6 +48,7 @@ export function createHunt() {
 
     // The first move of a fresh hunt starts the clock.
     start() {
+      if (!timed) return;
       if (progress.started || progress.found.length >= total) return;
       progress.started = true;
       save();
@@ -68,7 +69,7 @@ export function createHunt() {
       progress.found = treasure.foundIds;
       const finished = progress.found.length >= total;
       let newBest = false;
-      if (finished) {
+      if (finished && timed) {
         newBest = progress.best === null || progress.elapsed < progress.best;
         if (newBest) progress.best = progress.elapsed;
       }
@@ -83,8 +84,8 @@ export function createHunt() {
 
     // Start this island's hunt over (the caller rebuilds the world so the treasure returns).
     reset() {
-      resetIsland(seed);
-      progress = loadIsland(seed);
+      resetIsland(seed, mode);
+      progress = loadIsland(seed, mode);
     },
 
     save,
