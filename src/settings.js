@@ -3,14 +3,18 @@
 const KEY = 'poly-isles-settings';
 const LEGACY_KEY = 'poly-island-settings';
 
+// People who ask their system for less motion start with head bob off.
+const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
 export const DEFAULTS = {
   quality: 'auto', // 'auto' | 'low' | 'medium' | 'high'
   volume: 0.8, // 0..1
   sensitivity: 1, // mouse / touch look speed multiplier
   dayLength: 180, // seconds for a full day; 0 = time stands still
-  headBob: true,
+  headBob: !reducedMotion(),
   showFps: false,
 };
+const DAY_LENGTHS = [0, 90, 180, 360, 720];
 
 // What each preset changes. None of it affects where things are placed on the island,
 // so a shared link gives the same island on a phone and a desktop.
@@ -40,9 +44,23 @@ export function detectQuality() {
   return 'high';
 }
 
+// Keep only values the game understands, so an old or hand-edited save can't break it.
+export function sanitizeSettings(raw) {
+  const s = { ...DEFAULTS };
+  if (!raw || typeof raw !== 'object') return s;
+  const num = (v, min, max, fallback) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
+  if (raw.quality === 'auto' || Object.hasOwn(QUALITY, raw.quality)) s.quality = raw.quality;
+  s.volume = num(raw.volume, 0, 1, s.volume);
+  s.sensitivity = num(raw.sensitivity, 0.3, 2.5, s.sensitivity);
+  if (DAY_LENGTHS.includes(raw.dayLength)) s.dayLength = raw.dayLength;
+  if (typeof raw.headBob === 'boolean') s.headBob = raw.headBob;
+  if (typeof raw.showFps === 'boolean') s.showFps = raw.showFps;
+  return s;
+}
+
 export function loadSettings() {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY) ?? '{}') };
+    return sanitizeSettings(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY) ?? '{}'));
   } catch {
     return { ...DEFAULTS };
   }

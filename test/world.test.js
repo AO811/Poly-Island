@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { useSeed, heightAt, getIslands, getSandbars, SEA_FLOOR } from '../src/world.js';
+import { useSeed, heightAt, getIslands, getSandbars, shoreProximity, SEA_FLOOR } from '../src/world.js';
 
 // Sample the terrain on a coarse grid covering both islands.
 function snapshot(seed) {
@@ -49,5 +49,16 @@ describe('island generation', () => {
         expect(h).toBeGreaterThan(-0.55); // uncovered at low tide (TIDE_RANGE)
       }
     }
+  });
+});
+
+describe('shore proximity (for the sound of the surf)', () => {
+  it('is loudest at the waterline and silent far out at sea or deep inland', () => {
+    useSeed(42);
+    let coast = null;
+    for (let r = 30; r < 90 && coast === null; r += 0.25) if (heightAt(r, 0) < 0) coast = r;
+    expect(shoreProximity(coast, 0, 0)).toBe(1);
+    expect(shoreProximity(0, 260, 0)).toBe(0);
+    expect(shoreProximity(0, 0, 0)).toBe(0);
   });
 });

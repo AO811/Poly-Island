@@ -141,6 +141,25 @@ const HULL_POINTS = [
 // isBlocked(x, z) -> true for land, the jetty, or anything else the hull can't pass.
 // floorAt(x, z) -> terrain height, so a boat left aground by a falling tide can still
 // move towards deeper water instead of being stuck.
+// A soft white ring on transparent, for the wake. Made on first use.
+let foamRing = null;
+function makeFoamRingTexture() {
+  if (foamRing) return foamRing;
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.15)');
+  grad.addColorStop(0.78, 'rgba(255,255,255,1)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  foamRing = new THREE.CanvasTexture(c);
+  return foamRing;
+}
+
 export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius = 280 }) {
   const { boat, rig, flag, lantern } = buildBoatMesh();
   scene.add(boat);
@@ -163,13 +182,22 @@ export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius 
   const MAX_SPEED = 16;
   const MAX_REVERSE = -3;
 
-  // ----- Wake: a pool of foam rings that spawn at the stern and fade -----
-  const wakeGeo = new THREE.RingGeometry(0.4, 0.7, 6).rotateX(-Math.PI / 2);
+  // ----- Wake: a pool of soft foam rings that spawn at the stern and fade -----
+  // Spaced by distance travelled, not time, so it stays even at any frame rate.
+  const WAKE_SPACING = 0.8; // metres between rings
+  const wakeGeo = new THREE.PlaneGeometry(1.6, 1.6).rotateX(-Math.PI / 2);
+  const wakeTexture = makeFoamRingTexture();
   const wake = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 48; i++) {
     const m = new THREE.Mesh(
       wakeGeo,
-      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })
+      new THREE.MeshBasicMaterial({
+        map: wakeTexture,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      })
     );
     m.visible = false;
     m.userData.age = 0;
@@ -177,15 +205,14 @@ export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius 
     wake.push(m);
   }
   let wakeIndex = 0;
-  let wakeTimer = 0;
+  let wakeTravel = 0;
+  let lastStern = null;
 
-  function spawnWake(t) {
+  function spawnWake(x, z, t, age = 0) {
     const m = wake[wakeIndex];
     wakeIndex = (wakeIndex + 1) % wake.length;
-    const sx = state.x + Math.sin(state.heading) * 2.3;
-    const sz = state.z + Math.cos(state.heading) * 2.3;
-    m.position.set(sx, waveHeight(sx, sz, t) + 0.05, sz);
-    m.userData.age = 0;
+    m.position.set(x, waveHeight(x, z, t) + 0.05, z);
+    m.userData.age = age;
     m.visible = true;
   }
 
@@ -288,12 +315,24 @@ export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius 
 
     flag.rotation.y = rel + Math.PI + Math.sin(t * 9) * 0.15 * wind.strength;
 
-    // Wake
-    wakeTimer += dt;
-    if (Math.abs(state.speed) > 1.5 && wakeTimer > 0.09) {
-      wakeTimer = 0;
-      spawnWake(t);
-    }
+    // Wake: drop a ring every WAKE_SPACING metres of the stern's path, filling in between
+    // after a slow frame so the trail never breaks into steps.
+    const sternX = state.x + Math.sin(state.heading) * 2.3;
+    const sternZ = state.z + Math.cos(state.heading) * 2.3;
+    if (Math.abs(state.speed) > 1.5 && lastStern) {
+      const dx = sternX - lastStern.x,
+        dz = sternZ - lastStern.z;
+      const moved = Math.hypot(dx, dz);
+      if (moved < 10) {
+        wakeTravel += moved;
+        while (wakeTravel >= WAKE_SPACING) {
+          wakeTravel -= WAKE_SPACING;
+          const back = moved > 0 ? wakeTravel / moved : 0; // how far back along this frame's path
+          spawnWake(sternX - dx * back, sternZ - dz * back, t, dt * back);
+        }
+      }
+    } else wakeTravel = 0;
+    lastStern = { x: sternX, z: sternZ };
     for (const m of wake) {
       if (!m.visible) continue;
       m.userData.age += dt;
@@ -302,8 +341,8 @@ export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius 
         m.visible = false;
         continue;
       }
-      m.scale.setScalar(1 + a * 3);
-      m.material.opacity = 0.6 * (1 - a);
+      m.scale.setScalar(0.8 + a * 3.2);
+      m.material.opacity = 0.55 * (1 - a) * (1 - a);
       m.position.y = waveHeight(m.position.x, m.position.z, t) + 0.05;
     }
   }

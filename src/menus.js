@@ -2,7 +2,7 @@ import { SPECIES, formatKg } from './fishing.js';
 import { loadJournal, formatTime, isDailySeed, dailySeed } from './save.js';
 import { GAME_MODES, getDailyRule, normalizeGameMode } from './game-modes.js';
 
-// The start screen, the pause menu (with settings), and the fish journal.
+// The start screen, the pause menu (with settings), the fish journal, and the result card.
 // All game actions go through the callbacks passed in.
 
 const $ = (id) => document.getElementById(id);
@@ -16,11 +16,13 @@ export function createMenus({
   onIsland,
   onRestart,
   onShare,
+  onShareResult = () => {},
   onModeChange,
 }) {
   const start = $('start');
   const pause = $('pause');
   const journal = $('journal');
+  const result = $('result');
   const startModeOptions = $('start-mode-options');
   const pauseModeOptions = $('pause-mode-options');
   const modeDescription = $('mode-description');
@@ -156,7 +158,7 @@ export function createMenus({
   }
 
   function openPause() {
-    if (!start.hidden || !pause.hidden) return;
+    if (!start.hidden || !pause.hidden || !result.hidden) return;
     fillForm();
     pauseModePanel.hidden = true;
     modeConfirm.hidden = true;
@@ -221,6 +223,29 @@ export function createMenus({
   }
   $('journal-close').addEventListener('click', closeJournal);
 
+  // ---- Result card: shown when a run is complete ----
+  let resultText = '';
+  function showResult({ title, summary, text }) {
+    if (!start.hidden) return;
+    resultText = text;
+    $('result-title').textContent = title;
+    $('result-summary').textContent = summary;
+    $('result-text').textContent = text;
+    result.hidden = false;
+    if (pause.hidden && journal.hidden) onPause(true);
+    $('result-share').focus();
+  }
+  function closeResult() {
+    if (result.hidden) return;
+    result.hidden = true;
+    if (pause.hidden && journal.hidden) {
+      onPause(false);
+      onResume();
+    }
+  }
+  $('result-share').addEventListener('click', () => onShareResult(resultText));
+  $('result-close').addEventListener('click', closeResult);
+
   return {
     showStart,
     hideStart,
@@ -230,6 +255,11 @@ export function createMenus({
     closePause,
     openJournal,
     closeJournal,
+    showResult,
+    closeResult,
+    get resultOpen() {
+      return !result.hidden;
+    },
     get startOpen() {
       return !start.hidden;
     },
@@ -242,7 +272,8 @@ export function createMenus({
     // Escape: close whatever is open, or open the pause menu.
     escape() {
       if (!start.hidden) return;
-      if (!journal.hidden) closeJournal();
+      if (!result.hidden) closeResult();
+      else if (!journal.hidden) closeJournal();
       else if (!pause.hidden) closePause();
       else openPause();
     },

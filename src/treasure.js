@@ -1,11 +1,25 @@
 import * as THREE from 'three';
 import { rand } from './rng.js';
 import { heightAt, getIslands, getSandbars } from './world.js';
-import { waveHeight } from './water.js';
+import { waveHeight, sea } from './water.js';
 import { makeGlow } from './lantern.js';
 
-// Chests hidden on land (collect on foot), one on a sandbar (reachable on foot only at
-// low tide), and crates floating at sea (collect by boat).
+// Chests buried on land (find them from a clue, then dig them up on foot), one buried on a
+// sandbar (only above water at low tide), and crates floating at sea (collect by boat).
+// Nothing marks buried treasure from afar: the clue gets you close, and a glint in the
+// ground shows the spot once you're within GLINT_RANGE.
+
+export const GLINT_RANGE = 10; // metres: how close you need to be to see buried treasure glint
+export const DIG_RANGE = 2.2; // metres: how close you need to stand to dig
+const DIG_TIME = 1.1; // seconds the chest takes to come up
+
+// The circle a hint draws on the map: it contains the treasure, but isn't centred on it.
+export const SEARCH_RADIUS = 16;
+export function searchArea(spot) {
+  const a = spot.id * 2.39996 + 0.7;
+  const off = SEARCH_RADIUS * 0.45;
+  return { x: spot.x + Math.cos(a) * off, z: spot.z + Math.sin(a) * off, r: SEARCH_RADIUS };
+}
 
 const CHESTS_PER_ISLAND = { 'Poly Isles': 6, 'Far Isle': 2 };
 export const SEA_CRATES = 4;
@@ -19,22 +33,14 @@ const gold = new THREE.MeshStandardMaterial({
   roughness: 0.35,
   flatShading: true,
 });
-const beamMat = new THREE.MeshBasicMaterial({
-  color: 0xffd76a,
-  transparent: true,
-  opacity: 0.18,
-  depthWrite: false,
-  blending: THREE.AdditiveBlending,
-  side: THREE.DoubleSide,
-});
 
 const chestBody = new THREE.BoxGeometry(1.2, 0.7, 0.8);
 const chestLid = new THREE.CylinderGeometry(0.4, 0.4, 1.2, 6, 1, false, 0, Math.PI).rotateZ(Math.PI / 2);
 const band = new THREE.BoxGeometry(0.12, 0.75, 0.84);
 const crateGeo = new THREE.BoxGeometry(1.3, 1.0, 1.3);
 const crateBandGeo = new THREE.BoxGeometry(1.34, 0.14, 1.34);
-const coinGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.08, 10).rotateX(Math.PI / 2);
-const beamGeo = new THREE.CylinderGeometry(0.5, 0.5, 30, 8, 1, true).translate(0, 15, 0);
+const moundGeo = new THREE.ConeGeometry(1.1, 0.35, 7);
+const sandMat = new THREE.MeshStandardMaterial({ color: 0xd9bf86, flatShading: true });
 
 function makeChest() {
   const g = new THREE.Group();
@@ -61,17 +67,67 @@ function makeCrate() {
   return g;
 }
 
-function decorate(g) {
-  const coin = new THREE.Mesh(coinGeo, gold);
-  coin.position.y = 2;
-  const beam = new THREE.Mesh(beamGeo, beamMat);
-  const glow = makeGlow(0xffc94a, 4);
-  glow.position.y = 2;
-  g.add(coin, beam, glow);
+// A four-pointed sparkle, drawn once on first use: bright enough to catch the eye by day.
+let sparkleTexture = null;
+function getSparkleTexture() {
+  if (sparkleTexture) return sparkleTexture;
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const mid = size / 2;
+  const core = g.createRadialGradient(mid, mid, 0, mid, mid, mid * 0.35);
+  core.addColorStop(0, 'rgba(255,255,255,1)');
+  core.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = core;
+  g.fillRect(0, 0, size, size);
+  g.fillStyle = 'rgba(255,255,255,1)';
+  for (const [w, h] of [
+    [6, size],
+    [size, 6],
+  ]) {
+    const grad = g.createLinearGradient(mid - w / 2, mid - h / 2, mid + w / 2, mid + h / 2);
+    grad.addColorStop(0, 'rgba(255,255,255,0)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,1)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(mid, mid - h / 2);
+    g.lineTo(mid + w / 2, mid);
+    g.lineTo(mid, mid + h / 2);
+    g.lineTo(mid - w / 2, mid);
+    g.closePath();
+    g.fill();
+  }
+  sparkleTexture = new THREE.CanvasTexture(c);
+  sparkleTexture.colorSpace = THREE.SRGBColorSpace;
+  return sparkleTexture;
+}
+
+function makeSparkle() {
+  const s = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: getSparkleTexture(),
+      color: 0xfff3c4,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  s.scale.setScalar(1.4);
+  return s;
+}
+
+// A soft glow: on a crate it's a lantern-like light after dark; on buried treasure it's
+// the glint that shows the spot when you're close.
+function decorate(g, glowSize, glowY) {
+  const glow = makeGlow(0xffc94a, glowSize);
+  glow.position.y = glowY;
+  g.add(glow);
   g.traverse((o) => {
-    if (o.isMesh && o !== beam) o.castShadow = true;
+    if (o.isMesh) o.castShadow = true;
   });
-  g.userData.coin = coin;
   g.userData.glow = glow;
   return g;
 }
@@ -124,63 +180,134 @@ export function planTreasure(isClear) {
 export function createTreasure(plan) {
   const group = new THREE.Group();
   const items = plan.map((spot) => {
-    const sea = spot.kind === 'sea';
-    const obj = decorate(sea ? makeCrate() : makeChest());
-    obj.position.set(spot.x, sea ? 0 : heightAt(spot.x, spot.z) - 0.05, spot.z);
-    obj.rotation.y = (spot.id * 2.39996) % (Math.PI * 2); // varied, and no extra random draws
-    group.add(obj);
-    return { ...spot, obj, sea, collected: false, fade: 0 };
+    const afloat = spot.kind === 'sea';
+    const ground = heightAt(spot.x, spot.z);
+    const holder = new THREE.Group();
+    holder.position.set(spot.x, afloat ? 0 : ground - 0.05, spot.z);
+    holder.rotation.y = (spot.id * 2.39996) % (Math.PI * 2); // varied, and no extra random draws
+    const obj = afloat ? decorate(makeCrate(), 4, 1.2) : makeChest();
+    holder.add(obj);
+    let glint = null;
+    let mound = null;
+    if (!afloat) {
+      obj.visible = false; // buried
+      obj.position.y = -1;
+      glint = makeSparkle();
+      glint.position.y = 0.45;
+      holder.add(glint);
+      // The heap of sand you leave once it's dug up.
+      mound = new THREE.Mesh(moundGeo, sandMat);
+      mound.position.set(1.1, 0.1, 0.3);
+      mound.scale.setScalar(0.001);
+      mound.visible = false;
+      holder.add(mound);
+    }
+    group.add(holder);
+    return { ...spot, holder, obj, glint, mound, sea: afloat, collected: false, digging: -1, fade: 0, near: 0 };
   });
 
   const total = items.length;
   let found = 0;
+  let night = 0;
+  let glinting = false;
 
-  // For restoring saved progress: mark these ids found without the pickup animation.
+  // For restoring saved progress: mark these ids found without any animation.
   function restore(ids) {
     for (const it of items) {
       if (!ids.includes(it.id) || it.collected) continue;
       it.collected = true;
       it.obj.visible = false;
+      if (it.glint) it.glint.visible = false;
+      if (it.mound) {
+        it.mound.visible = true;
+        it.mound.scale.setScalar(1);
+      }
       found++;
     }
   }
 
-  // player / boat: {x, z} or null. Returns the items picked up this frame.
+  // Under water right now (the sandbar chest at anything but low tide).
+  const submerged = (it) => heightAt(it.x, it.z) < sea.level - 0.05;
+
+  // The buried treasure within digging reach of (x, z), if any: { item, submerged }.
+  function diggable(x, z) {
+    for (const it of items) {
+      if (it.sea || it.collected || it.digging >= 0) continue;
+      if (Math.hypot(x - it.x, z - it.z) < DIG_RANGE) return { item: it, submerged: submerged(it) };
+    }
+    return null;
+  }
+
+  // Start digging: the chest comes up over DIG_TIME and counts as found when it's out.
+  function dig(it) {
+    if (it.collected || it.digging >= 0 || submerged(it)) return false;
+    it.digging = 0;
+    it.obj.visible = true;
+    it.mound.visible = true;
+    return true;
+  }
+
+  // player / boat: {x, z} or null. Returns the items found this frame.
   function update(dt, t, player, boat) {
     const picked = [];
+    glinting = false;
     for (const it of items) {
       const o = it.obj;
+      if (it.digging >= 0 && !it.collected) {
+        // Digging: the mound grows and the chest rises out of the ground.
+        it.digging = Math.min(1, it.digging + dt / DIG_TIME);
+        const k = it.digging;
+        it.mound.scale.setScalar(Math.max(0.001, k));
+        o.position.y = -1 + k * 1.05;
+        o.rotation.z = Math.sin(t * 30) * 0.04 * (1 - k);
+        it.glint.material.opacity = 0.9 * (1 - k);
+        if (k >= 1) {
+          it.collected = true;
+          found++;
+          picked.push(it);
+        }
+        continue;
+      }
       if (it.collected) {
         if (!o.visible) continue;
+        // Found: lift away and shrink.
         it.fade += dt / 0.8;
         o.position.y += dt * 4;
         o.scale.setScalar(Math.max(0.001, 1 - it.fade));
-        if (it.fade >= 1) o.visible = false;
+        if (it.fade >= 1) {
+          o.visible = false;
+          if (it.glint) it.glint.visible = false;
+        }
         continue;
       }
-      o.userData.coin.rotation.y = t * 2;
-      o.userData.coin.position.y = 2 + Math.sin(t * 2 + it.x) * 0.15;
       if (it.sea) {
-        o.position.y = waveHeight(it.x, it.z, t) - 0.25;
-        o.rotation.z = Math.sin(t * 1.3 + it.z) * 0.08;
-        o.rotation.x = Math.cos(t * 1.1 + it.x) * 0.08;
+        it.holder.position.y = waveHeight(it.x, it.z, t) - 0.25;
+        it.holder.rotation.z = Math.sin(t * 1.3 + it.z) * 0.08;
+        it.holder.rotation.x = Math.cos(t * 1.1 + it.x) * 0.08;
+        if (boat && Math.hypot(boat.x - it.x, boat.z - it.z) < 4) {
+          it.collected = true;
+          found++;
+          picked.push(it);
+        }
+        continue;
       }
-      const who = it.sea ? boat : player;
-      const reach = it.sea ? 4 : 2;
-      if (who && Math.hypot(who.x - it.x, who.z - it.z) < reach) {
-        it.collected = true;
-        found++;
-        picked.push(it);
-      }
+      // Buried: a twinkle in the ground, only when you're close (and not under water).
+      const d = player ? Math.hypot(player.x - it.x, player.z - it.z) : Infinity;
+      it.near = submerged(it) ? 0 : THREE.MathUtils.clamp(1 - d / GLINT_RANGE, 0, 1);
+      if (it.near > 0) glinting = true;
+      const twinkle = 0.6 + 0.4 * Math.sin(t * 5 + it.id * 1.7) * Math.sin(t * 3.1 + it.id);
+      it.glint.material.opacity = Math.min(1, it.near * 2) * twinkle;
+      it.glint.material.rotation = t * 0.8 + it.id;
+      it.glint.scale.setScalar((1.1 + 0.9 * twinkle) * (1 + 0.3 * night));
     }
     return picked;
   }
 
-  // Brighter beams and a glow around each coin after dark, so they're findable at night.
+  // Crates glow after dark so they can be found at night.
   function setNight(n) {
-    beamMat.opacity = 0.18 + 0.12 * n;
+    night = n;
     gold.emissiveIntensity = 1 + 2 * n;
-    for (const it of items) it.obj.userData.glow.material.opacity = 0.15 + 0.75 * n;
+    for (const it of items) if (it.sea) it.obj.userData.glow.material.opacity = 0.75 * n;
   }
 
   return {
@@ -188,12 +315,18 @@ export function createTreasure(plan) {
     update,
     restore,
     setNight,
+    diggable,
+    dig,
     items,
     get found() {
       return found;
     },
     get foundIds() {
       return items.filter((i) => i.collected).map((i) => i.id);
+    },
+    // True while some buried treasure is glinting near you.
+    get glinting() {
+      return glinting;
     },
     total,
   };

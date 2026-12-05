@@ -231,6 +231,14 @@ export function createAudio() {
       if (!ctx) return;
       tone({ freq: 90, to: 50, dur: 0.25, vol: 0.35 });
     },
+    // Three shovelfuls of sand, then the knock of a lid.
+    dig() {
+      if (!ctx) return;
+      for (let i = 0; i < 3; i++) {
+        setTimeout(() => noiseHit({ freq: 1400, sweepTo: 500, q: 0.8, dur: 0.2, vol: 0.2 }), i * 320);
+      }
+      setTimeout(() => tone({ type: 'triangle', freq: 160, to: 120, dur: 0.18, vol: 0.25 }), 1000);
+    },
   };
 
   return {

@@ -4,12 +4,29 @@ const KEY = 'poly-isles-save';
 const LEGACY_KEY = 'poly-island-save';
 const MAX_ISLANDS = 60; // keep the save small: forget the least recently played beyond this
 
+// Bump this when the shape of the save changes, and add a step to migrate().
+export const SAVE_VERSION = 2;
+
+// Bring a save from any older version up to SAVE_VERSION.
+export function migrate(data) {
+  const out = { islands: data.islands ?? {}, modeIslands: data.modeIslands ?? {}, journal: data.journal ?? {} };
+  const from = data.version ?? 1;
+  if (from < 2) {
+    // v2: treasure became buried, with clues. Old saves keep what they found and their best
+    // times; hunts in progress simply have no hints used yet.
+    for (const islands of [out.islands, ...Object.values(out.modeIslands)]) {
+      for (const progress of Object.values(islands)) progress.hinted ??= [];
+    }
+  }
+  out.version = SAVE_VERSION;
+  return out;
+}
+
 function read() {
   try {
-    const data = JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY) ?? '{}');
-    return { islands: data.islands ?? {}, modeIslands: data.modeIslands ?? {}, journal: data.journal ?? {} };
+    return migrate(JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY) ?? '{}'));
   } catch {
-    return { islands: {}, modeIslands: {}, journal: {} };
+    return migrate({});
   }
 }
 
@@ -33,12 +50,25 @@ function write(data) {
   }
 }
 
-const blank = () => ({ found: [], elapsed: 0, started: false, best: null, played: Date.now() });
+const blank = () => ({ found: [], hinted: [], elapsed: 0, started: false, best: null, played: Date.now() });
+
+// One island's progress, with anything malformed replaced by a fresh start's value.
+function cleanProgress(p) {
+  const out = blank();
+  if (!p || typeof p !== 'object') return out;
+  const ids = (v) => (Array.isArray(v) ? v.filter(Number.isInteger) : []);
+  out.found = ids(p.found);
+  out.hinted = ids(p.hinted);
+  if (Number.isFinite(p.elapsed) && p.elapsed >= 0) out.elapsed = p.elapsed;
+  out.started = p.started === true;
+  if (Number.isFinite(p.best) && p.best > 0) out.best = p.best;
+  if (Number.isFinite(p.played)) out.played = p.played;
+  return out;
+}
 
 export function loadIsland(seed, mode = 'treasure-hunt') {
   const data = read();
-  const progress = mode === 'treasure-hunt' ? data.islands[seed] : data.modeIslands[mode]?.[seed];
-  return { ...blank(), ...progress };
+  return cleanProgress(mode === 'treasure-hunt' ? data.islands[seed] : data.modeIslands[mode]?.[seed]);
 }
 
 export function saveIsland(seed, progress, mode = 'treasure-hunt') {
