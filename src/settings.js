@@ -1,6 +1,7 @@
 // Player settings, kept in localStorage, and the graphics quality presets.
 
-const KEY = 'poly-island-settings';
+const KEY = 'poly-isles-settings';
+const LEGACY_KEY = 'poly-island-settings';
 
 export const DEFAULTS = {
   quality: 'auto', // 'auto' | 'low' | 'medium' | 'high'
@@ -41,7 +42,7 @@ export function detectQuality() {
 
 export function loadSettings() {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY) ?? '{}') };
   } catch {
     return { ...DEFAULTS };
   }

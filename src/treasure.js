@@ -7,7 +7,7 @@ import { makeGlow } from './lantern.js';
 // Chests hidden on land (collect on foot), one on a sandbar (reachable on foot only at
 // low tide), and crates floating at sea (collect by boat).
 
-const CHESTS_PER_ISLAND = { 'Poly Island': 6, 'Far Isle': 2 };
+const CHESTS_PER_ISLAND = { 'Poly Isles': 6, 'Far Isle': 2 };
 export const SEA_CRATES = 4;
 const HIGH_WATER = 1.0; // chests sit above this, clear of the highest tide
 

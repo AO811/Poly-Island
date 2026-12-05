@@ -1,4 +1,4 @@
-# Poly Island
+# Poly Isles
 
 **[▶ Play it in your browser](https://poly-isles.vercel.app/)**. It works on desktop and on phones, with nothing to install.
 
@@ -15,7 +15,7 @@ Sail, explore and hunt for treasure on a low-poly island that's generated fresh 
 - **Sail** a small boat that's pushed by the wind. Your speed depends on your angle to the wind: you're fastest on a beam reach and stall if you point straight into it.
 - **Go ashore** at the jetty, or drop anchor off any beach, and explore on foot in first person.
 - **Race the treasure hunt.** There are 13 treasures to find:
-  - chests hidden on Poly Island and on the Far Isle
+  - chests hidden on Poly Isles and on the Far Isle
   - crates drifting at sea
   - one chest on a sandbar that only shows at low tide
 

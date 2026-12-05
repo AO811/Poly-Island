@@ -5,7 +5,7 @@
 export function createAudio() {
   let ctx = null;
   let master = null;
-  let muted = localStorage.getItem('poly-island-muted') === '1';
+  let muted = (localStorage.getItem('poly-isles-muted') ?? localStorage.getItem('poly-island-muted')) === '1';
   let volume = 0.8;
   let paused = false;
   const level = () => (muted ? 0 : volume);
@@ -224,7 +224,7 @@ export function createAudio() {
     },
     toggleMute() {
       muted = !muted;
-      localStorage.setItem('poly-island-muted', muted ? '1' : '0');
+      localStorage.setItem('poly-isles-muted', muted ? '1' : '0');
       if (master) ramp(master.gain, level(), 0.05);
       return muted;
     },

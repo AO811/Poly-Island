@@ -69,7 +69,7 @@ export function useSeed(seed) {
   setSeed(seed);
   islands = [
     {
-      name: 'Poly Island',
+      name: 'Poly Isles',
       x: 0,
       z: 0,
       r: ISLAND_RADIUS,

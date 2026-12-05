@@ -6,7 +6,7 @@ import { waveHeight } from './water.js';
 // Fishing spots in the shallows: ripples and circling fish show where they are.
 // Cast from the boat (stopped) or from the shore/jetty, wait for a bite, then strike.
 
-const SPOTS_PER_ISLAND = { 'Poly Island': 6, 'Far Isle': 2 };
+const SPOTS_PER_ISLAND = { 'Poly Isles': 6, 'Far Isle': 2 };
 const REACH = 8; // how close you must be to cast
 
 export const SPECIES = [

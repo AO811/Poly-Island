@@ -12,7 +12,7 @@ export const PINE_COUNT = 1000;
 export const PALM_COUNT = 160;
 export const ROCK_COUNT = 320;
 const ISLAND_MIX = {
-  'Poly Island': { pine: 1, palm: 1, rock: 1 },
+  'Poly Isles': { pine: 1, palm: 1, rock: 1 },
   'Far Isle': { pine: 0.25, palm: 3, rock: 0.6 }, // sandy and palm-covered
 };
 
@@ -213,7 +213,7 @@ function instanced(kind, placements, castShadow) {
 // avoid(x, z) -> true for spots that must stay clear (the jetty, the lighthouse...).
 // density (0..1) and shadows come from the quality setting and only affect drawing.
 export function scatterProps(isl, { obstacles, avoid = () => false, density = 1, shadows = true }) {
-  const mix = ISLAND_MIX[isl.name] ?? ISLAND_MIX['Poly Island'];
+  const mix = ISLAND_MIX[isl.name] ?? ISLAND_MIX['Poly Isles'];
   const area = (isl.r / 60) ** 2;
   const target = (n, m) => Math.round(n * m * area);
   const lists = { pine: [], palm: [], rock: [] };

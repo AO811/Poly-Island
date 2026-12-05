@@ -1,11 +1,12 @@
 // Progress kept in the browser: per-island treasure found, hunt times, and the fish journal.
 
-const KEY = 'poly-island-save';
+const KEY = 'poly-isles-save';
+const LEGACY_KEY = 'poly-island-save';
 const MAX_ISLANDS = 60; // keep the save small: forget the least recently played beyond this
 
 function read() {
   try {
-    const data = JSON.parse(localStorage.getItem(KEY) || '{}');
+    const data = JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY) ?? '{}');
     return { islands: data.islands ?? {}, journal: data.journal ?? {} };
   } catch {
     return { islands: {}, journal: {} };

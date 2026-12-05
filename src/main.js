@@ -328,10 +328,10 @@ async function share() {
   const url = shareLink();
   const text =
     hunt.best !== null
-      ? `I found all the treasure on Poly Island #${world.seed} in ${formatTime(hunt.best)}. Can you beat it?`
-      : `Come explore Poly Island #${world.seed} with me.`;
+      ? `I found all the treasure on Poly Isles #${world.seed} in ${formatTime(hunt.best)}. Can you beat it?`
+      : `Come explore Poly Isles #${world.seed} with me.`;
   try {
-    if (navigator.share && touch.enabled) await navigator.share({ title: 'Poly Island', text, url });
+    if (navigator.share && touch.enabled) await navigator.share({ title: 'Poly Isles', text, url });
     else {
       await navigator.clipboard.writeText(url);
       hud.toast(hunt.best !== null ? 'Challenge link copied!' : 'Link copied: anyone who opens it gets this island');
