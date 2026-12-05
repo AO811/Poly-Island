@@ -711,6 +711,13 @@ function coach(dt) {
       6
     );
   }
+  if (mode === 'sail' && b.current > 1) {
+    tips.once(
+      'current',
+      'A current: it carries the boat. Sail with it to go faster. Foam streaks show which way it flows.',
+      6
+    );
+  }
   // Sailing straight into the wind gets you nowhere: say so, and how to fix it.
   ironsTime = mode === 'sail' && input.forward && b.pointOfSail === 'In irons' ? ironsTime + dt : 0;
   if (ironsTime > 2.5) {
