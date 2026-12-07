@@ -44,5 +44,13 @@ test('start, set sail, read the clues', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.locator('#pause')).toBeVisible();
 
+  // The journal has a fish tab and a wildlife tab.
+  await page.locator('#open-journal').click();
+  await page.locator('#journal-tab-wildlife').click();
+  await expect(page.locator('#journal-summary')).toContainText('of 7 animals seen');
+  await expect(page.locator('#journal-list li')).toHaveCount(7);
+  await page.locator('#journal-tab-fish').click();
+  await expect(page.locator('#journal-summary')).toContainText('species caught');
+
   expect(problems).toEqual([]);
 });

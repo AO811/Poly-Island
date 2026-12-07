@@ -697,6 +697,22 @@
         width: 18px;
         height: 18px;
       }
+      .journal-tabs {
+        display: flex;
+        gap: 6px;
+        justify-content: center;
+        margin: 4px 0 2px;
+      }
+      .journal-tabs button {
+        flex: 1;
+        max-width: 140px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #b9cfe2;
+      }
+      .journal-tabs button[aria-selected='true'] {
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+      }
       #journal-list {
         list-style: none;
         padding: 0;
@@ -1036,7 +1052,7 @@
         </div>
         <div class="help keys-only">
           <b>W</b> sail / walk · <b>A D</b> steer · <b>E</b> dock, go ashore, dig, fish, climb<br />
-          <b>Mouse</b> look (on foot) · <b>M</b> map and clues · <b>J</b> fish journal · <b>Esc</b> menu
+          <b>Mouse</b> look (on foot) · <b>M</b> map and clues · <b>J</b> journal · <b>Esc</b> menu
         </div>
         <div class="help touch-only">
           <b>Left thumb</b> sail / walk · <b>right thumb</b> look around<br />
@@ -1051,7 +1067,7 @@
         <h2>Paused</h2>
         <button id="resume" class="primary">Resume</button>
         <div class="row">
-          <button id="open-journal">Fish journal <span class="key">(J)</span></button>
+          <button id="open-journal">Journal <span class="key">(J)</span></button>
           <button id="menu-share">Share island</button>
         </div>
         <div class="row">
@@ -1138,12 +1154,18 @@
       </div>
     </div>
 
-    <!-- Fish journal -->
+    <!-- Journal: fish caught and wildlife seen -->
     <div id="journal" class="overlay" hidden>
       <div class="card">
-        <h2>Fish journal</h2>
+        <h2>Journal</h2>
+        <div class="journal-tabs" role="tablist">
+          <button id="journal-tab-fish" role="tab" aria-selected="true" aria-controls="journal-list">Fish</button>
+          <button id="journal-tab-wildlife" role="tab" aria-selected="false" aria-controls="journal-list">
+            Wildlife
+          </button>
+        </div>
         <p id="journal-summary"></p>
-        <ul id="journal-list"></ul>
+        <ul id="journal-list" role="tabpanel"></ul>
         <button id="journal-close">Close</button>
       </div>
     </div>

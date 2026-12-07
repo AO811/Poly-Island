@@ -77,6 +77,28 @@ describe('wildlife', () => {
       joined = w.dolphins;
     }
     expect(joined).toBe(true);
+    expect(w.spotted(boat).has('dolphin')).toBe(true);
+  });
+
+  it('counts an animal as seen only when you are close to it', () => {
+    const w = wildlife(9);
+    const crab = w.animals.find((a) => a.kind === 'crab');
+    expect(w.spotted({ x: crab.x + 3, z: crab.z }).has('crab')).toBe(true);
+    expect(w.spotted({ x: crab.x + 200, z: crab.z }).has('crab')).toBe(false);
+  });
+
+  it('shows fireflies (and counts them seen) only at night', () => {
+    const w = wildlife(9);
+    // Fireflies live in the meadows: search the island for one in range.
+    const seenAnywhere = () => {
+      for (let x = -60; x <= 60; x += 10)
+        for (let z = -60; z <= 60; z += 10) if (w.spotted({ x, z }).has('firefly')) return true;
+      return false;
+    };
+    w.update(0.1, 1, calm({ night: 0 }));
+    expect(seenAnywhere()).toBe(false);
+    w.update(0.1, 1, calm({ night: 1 }));
+    expect(seenAnywhere()).toBe(true);
   });
 
   it('shelters from the rain', () => {

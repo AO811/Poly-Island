@@ -8,8 +8,18 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 
-const { dailySeed, formatTime, loadIsland, saveIsland, recordCatch, loadJournal, migrate, SAVE_VERSION } =
-  await import('../src/save.js');
+const {
+  dailySeed,
+  formatTime,
+  loadIsland,
+  saveIsland,
+  recordCatch,
+  loadJournal,
+  recordSighting,
+  loadWildlife,
+  migrate,
+  SAVE_VERSION,
+} = await import('../src/save.js');
 const { createHunt, HINT_PENALTY } = await import('../src/hunt.js');
 const { createTips } = await import('../src/tips.js');
 
@@ -42,6 +52,19 @@ describe('save', () => {
     expect(recordCatch('Snapper', 1)).toMatchObject({ first: false, record: false });
     expect(recordCatch('Snapper', 3)).toMatchObject({ record: true });
     expect(loadJournal().Snapper).toMatchObject({ count: 3, bestKg: 3 });
+  });
+
+  it('logs each animal the first time it is seen, then counts the visits', () => {
+    expect(recordSighting('deer')).toEqual({ first: true });
+    expect(recordSighting('deer')).toEqual({ first: false });
+    expect(recordSighting('crab')).toEqual({ first: true });
+    expect(loadWildlife().deer.count).toBe(2);
+    expect(Object.keys(loadWildlife())).toEqual(['deer', 'crab']);
+  });
+
+  it('keeps the wildlife log through a save upgrade, and gives old saves an empty one', () => {
+    expect(migrate({ wildlife: { goat: { count: 1, first: 5 } } }).wildlife.goat.count).toBe(1);
+    expect(migrate({ journal: {} }).wildlife).toEqual({});
   });
 
   it('keeps each gameplay mode progress separate from treasure hunt saves', () => {

@@ -1,8 +1,10 @@
 import { SPECIES, formatKg } from './fishing.js';
-import { loadJournal, formatTime, isDailySeed, dailySeed } from './save.js';
+import { loadJournal, loadWildlife, formatTime, isDailySeed, dailySeed } from './save.js';
+import { WILDLIFE } from './animals.js';
 import { GAME_MODES, getDailyRule, normalizeGameMode } from './game-modes.js';
 
-// The start screen, the pause menu (with settings), the fish journal, and the result card.
+// The start screen, the pause menu (with settings), the journal (fish and wildlife), and the
+// result card.
 // All game actions go through the callbacks passed in.
 
 const $ = (id) => document.getElementById(id);
@@ -199,8 +201,41 @@ export function createMenus({
   $('menu-share').addEventListener('click', () => onShare());
   $('open-journal').addEventListener('click', () => openJournal());
 
-  // ---- Fish journal ----
-  function openJournal() {
+  // ---- Journal: a tab for fish caught, a tab for wildlife seen ----
+  let journalTab = 'fish';
+  function showJournalTab(tab) {
+    journalTab = tab;
+    for (const t of ['fish', 'wildlife']) $(`journal-tab-${t}`).setAttribute('aria-selected', String(t === tab));
+    if (tab === 'fish') renderFish();
+    else renderWildlife();
+  }
+  $('journal-tab-fish').addEventListener('click', () => showJournalTab('fish'));
+  $('journal-tab-wildlife').addEventListener('click', () => showJournalTab('wildlife'));
+
+  function renderWildlife() {
+    const seen = loadWildlife();
+    const found = WILDLIFE.filter((w) => seen[w.kind]).length;
+    $('journal-summary').textContent = `${found} of ${WILDLIFE.length} animals seen`;
+    const date = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    $('journal-list').innerHTML = WILDLIFE.map((w) => {
+      const s = seen[w.kind];
+      const islands = s ? `Seen on ${s.count} island${s.count === 1 ? '' : 's'} · first ${date(s.first)}` : w.hint;
+      return `<li class="${s ? 'caught' : ''}">
+        <span class="fish-name">${s ? w.name : '???'}</span>
+        <span class="fish-stats">${islands}</span>
+      </li>`;
+    }).join('');
+  }
+
+  // tab: 'fish' or 'wildlife'; by default the one you last looked at.
+  function openJournal(tab = journalTab) {
+    showJournalTab(tab);
+    journal.hidden = false;
+    if (pause.hidden) onPause(true);
+    $('journal-close').focus();
+  }
+
+  function renderFish() {
     const caught = loadJournal();
     const found = SPECIES.filter((f) => caught[f.name]).length;
     $('journal-summary').textContent = `${found} of ${SPECIES.length} species caught`;
@@ -212,9 +247,6 @@ export function createMenus({
         <span class="fish-stats">${c ? `${c.count} caught · best ${formatKg(c.bestKg)}` : 'Not caught yet'}</span>
       </li>`;
     }).join('');
-    journal.hidden = false;
-    if (pause.hidden) onPause(true);
-    $('journal-close').focus();
   }
   function closeJournal() {
     if (journal.hidden) return;

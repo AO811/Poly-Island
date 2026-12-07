@@ -24,9 +24,9 @@ Sail, explore and hunt for treasure on a low-poly island that's generated fresh 
 
 - **Play today's island.** Everyone gets the same island each day (by UTC date). You can also roll a random one, or open any island by number.
 - **Every island is different.** Each is a forest, highland, volcanic or meadow isle with its own shape: bays and headlands, a ridge of peaks above sea cliffs, or a cone with a crater. Trees gather in groves with open meadows and flowers between them.
-- **Meet the wildlife.** Crabs scuttle along the beaches, deer and rabbits graze in the meadows, goats keep to the high rocks and birds take off as you come near. Dolphins sometimes swim alongside the boat, fireflies come out at night, and everything takes shelter in the rain.
+- **Meet the wildlife.** Crabs scuttle along the beaches, deer and rabbits graze in the meadows, goats keep to the high rocks and birds take off as you come near. Dolphins sometimes swim alongside the boat, fireflies come out at night, and everything takes shelter in the rain. Each animal you see goes in the wildlife log in your **journal** (**J**): seven to find, with a hint for each one you haven't seen yet.
 - **Sail to the Far Isle,** a low, palm-covered island a long sail away. Find it on the map (**M**).
-- **Fish** at the rippling spots in the shallows, from the boat or the shore. Wait for a bite, then strike before it gets away. Six species, from sardines to the legendary golden grouper, are recorded in your **fish journal** (**J**).
+- **Fish** at the rippling spots in the shallows, from the boat or the shore. Wait for a bite, then strike before it gets away. Six species, from sardines to the legendary golden grouper, are recorded in your **journal** (**J**).
 - **Climb the lighthouse** for a view across the island. At night its beam sweeps the sea.
 
 ## Game modes
@@ -47,7 +47,7 @@ Treasure progress is saved separately for each mode; timed modes also keep separ
 - **Tides** rise and fall over four minutes. They cover and uncover sandbars, and can strand a boat left too close to shore. There's always a way out into deeper water, and if the tide cuts you off you can swim back to the boat.
 - **Day and night:** at night, lanterns light the jetty and the boat, and the moon comes up.
 
-**Your progress is kept in the browser:** treasure found, times and the fish journal, separately for every island.
+**Your progress is kept in the browser:** treasure found and times separately for every island, plus the fish journal and wildlife log.
 
 ## Controls
 
@@ -63,7 +63,7 @@ Treasure progress is saved separately for each mode; timed modes also keep separ
 | **Space**     | –                                           | Jump                                            |
 | **E**         | Dock, go ashore, fish                       | Dig, board the boat, climb the lighthouse, fish |
 | **M**         | The large map and treasure clues            | The large map and treasure clues                |
-| **J**         | Fish journal                                | Fish journal                                    |
+| **J**         | Journal (fish and wildlife)                 | Journal (fish and wildlife)                     |
 | **C**         | Free camera (drag to orbit, scroll to zoom) | Free camera                                     |
 | **N**         | Sound on/off                                | Sound on/off                                    |
 | **Esc**       | Menu and settings                           | Menu and settings                               |
@@ -151,7 +151,7 @@ Every push and pull request runs lint, the format check, the unit tests, the bui
 | [`src/clues.js`](src/clues.js)                                           | Clues written from the landmarks near each treasure, in compass points and metres                                                       |
 | [`src/tips.js`](src/tips.js)                                             | Coaching for new players, such as what to do when you're sailing straight into the wind                                                 |
 | [`src/fishing.js`](src/fishing.js)                                       | Fishing spots, bites and catches                                                                                                        |
-| [`src/save.js`](src/save.js), [`src/settings.js`](src/settings.js)       | Progress, the fish journal and settings in `localStorage`; the daily seed; quality presets                                              |
+| [`src/save.js`](src/save.js), [`src/settings.js`](src/settings.js)       | Progress, the fish journal, the wildlife log and settings in `localStorage`; the daily seed; quality presets                            |
 | [`src/hud.js`](src/hud.js), [`src/menus.js`](src/menus.js)               | The heads-up display and clue list, start screen, pause menu, journal and result card                                                   |
 | [`src/audio.js`](src/audio.js)                                           | All sound, synthesised with the Web Audio API                                                                                           |
 | [`src/minimap.js`](src/minimap.js), [`src/touch.js`](src/touch.js)       | The map, and touch controls                                                                                                             |

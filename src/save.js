@@ -1,4 +1,5 @@
-// Progress kept in the browser: per-island treasure found, hunt times, and the fish journal.
+// Progress kept in the browser: per-island treasure found, hunt times, the fish journal and
+// the wildlife log.
 
 const KEY = 'poly-isles-save';
 const LEGACY_KEY = 'poly-island-save';
@@ -9,7 +10,12 @@ export const SAVE_VERSION = 2;
 
 // Bring a save from any older version up to SAVE_VERSION.
 export function migrate(data) {
-  const out = { islands: data.islands ?? {}, modeIslands: data.modeIslands ?? {}, journal: data.journal ?? {} };
+  const out = {
+    islands: data.islands ?? {},
+    modeIslands: data.modeIslands ?? {},
+    journal: data.journal ?? {},
+    wildlife: data.wildlife ?? {}, // added later without a version bump: older saves just have none
+  };
   const from = data.version ?? 1;
   if (from < 2) {
     // v2: treasure became buried, with clues. Old saves keep what they found and their best
@@ -107,6 +113,21 @@ export function recordCatch(name, kg) {
 
 export function loadJournal() {
   return read().journal;
+}
+
+// Record seeing an animal (once per island visit is enough). Returns { first } so the game
+// can celebrate a new entry in the wildlife log.
+export function recordSighting(kind) {
+  const data = read();
+  const prev = data.wildlife[kind];
+  data.wildlife[kind] = { count: (prev?.count ?? 0) + 1, first: prev?.first ?? Date.now() };
+  write(data);
+  return { first: !prev };
+}
+
+// { kind: { count, first } }: count is how many island visits it was seen on.
+export function loadWildlife() {
+  return read().wildlife;
 }
 
 // The daily island: the same seed for everyone on a given UTC date, e.g. 20261205.

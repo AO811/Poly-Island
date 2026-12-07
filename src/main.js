@@ -16,7 +16,8 @@ import { createMenus } from './menus.js';
 import { createHunt } from './hunt.js';
 import { createTouchControls } from './touch.js';
 import { loadSettings, saveSettings, detectQuality, QUALITY, QUALITY_ORDER } from './settings.js';
-import { recordCatch, dailySeed, formatTime, isDailySeed } from './save.js';
+import { recordCatch, recordSighting, loadWildlife, dailySeed, formatTime, isDailySeed } from './save.js';
+import { WILDLIFE } from './animals.js';
 import { createTips } from './tips.js';
 import { STYLE_LEGACY, STYLE_LATEST } from './islands.js';
 import { createOrientationGate } from './orientation.js';
@@ -123,6 +124,7 @@ const env = createEnvironment(scene, {
 let lastWeatherLabel = env.label;
 // ---------- World, boat, player ----------
 let world = null; // everything built from the current seed (see generate.js)
+const seenHere = new Set(); // animals seen on this island visit (see spotWildlife)
 const rules = createRules(() => world);
 
 const boat = createBoat({
@@ -324,6 +326,7 @@ function generate(seed, { keepPlace = false, style = STYLE_LATEST } = {}) {
     world.dispose();
   }
   world = buildWorld(seed, quality, style);
+  seenHere.clear();
   scene.add(world.group);
   water.setHeightMaps(world.heightMaps);
   world.fishing.onEvent(onFishingEvent);
@@ -712,6 +715,26 @@ if (params.has('play')) {
 } // skip the start screen
 else menus.showStart({ seed: initialSeed, best: hunt.best, challenge: hunt.challenge, mode: gameMode });
 
+// ---------- Wildlife log ----------
+// Each kind counts once per island visit (seenHere); the first sighting ever goes in the journal.
+let spotTimer = 0;
+function spotWildlife(dt) {
+  spotTimer -= dt;
+  if (spotTimer > 0) return;
+  spotTimer = 0.5;
+  const you = playMode === 'walk' ? player.state : boat.state;
+  for (const kind of world.wildlife.spotted(you)) {
+    if (seenHere.has(kind)) continue;
+    seenHere.add(kind);
+    if (!recordSighting(kind).first) continue;
+    const entry = WILDLIFE.find((w) => w.kind === kind);
+    const count = Object.keys(loadWildlife()).length;
+    const where = touch.enabled ? 'the journal' : 'the journal (J)';
+    hud.toast(`New in ${where}: ${entry.name} (${count} of ${WILDLIFE.length} animals)`, 3.5, 'discovery');
+    audio.play.discovery();
+  }
+}
+
 // ---------- Coaching for new players ----------
 let ironsTime = 0;
 function coach(dt) {
@@ -801,6 +824,7 @@ renderer.setAnimationLoop(() => {
   if (playing && mode === 'walk') player.update(dt, input);
   if (playing) updateDiscoveries();
   if (playing) coach(dt);
+  if (playing) spotWildlife(dt);
 
   const picked = world.treasure.update(
     dt,

@@ -12,6 +12,19 @@ import { bake } from './props.js';
 // never moves a tree or a treasure. Each species is drawn as a few InstancedMeshes, one per
 // moving part (body, head, each leg, each wing), so the whole zoo is a handful of draw calls.
 
+// Everything in the wildlife log, in the order it's listed. hint: shown until you've seen it,
+// so you know where to look. spot: how close (m) you need to be to count it as seen.
+export const WILDLIFE = [
+  { kind: 'crab', name: 'Shore crab', hint: 'Scuttles along sandy beaches', spot: 8 },
+  { kind: 'rabbit', name: 'Rabbit', hint: 'Hops about in open meadows', spot: 12 },
+  { kind: 'bird', name: 'Dove', hint: 'Pecks in the grass, and flies off if you come close', spot: 14 },
+  { kind: 'deer', name: 'Deer', hint: 'Grazes where the meadows meet the woods', spot: 25 },
+  { kind: 'goat', name: 'Wild goat', hint: 'Keeps to the high, rocky slopes', spot: 25 },
+  { kind: 'dolphin', name: 'Dolphin', hint: 'Swims alongside boats sailing fast in open water', spot: 30 },
+  { kind: 'firefly', name: 'Firefly', hint: 'Glows over the meadows after dark', spot: 20 },
+];
+const SPOT_RANGE = Object.fromEntries(WILDLIFE.map((w) => [w.kind, w.spot]));
+
 // ---------- Models: each faces +z, standing on y = 0 ----------
 const box = (w, h, d, color, x = 0, y = 0, z = 0) => {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color }));
@@ -555,8 +568,9 @@ export function createWildlife(seed, { obstacles }) {
   }
 
   const glow = new THREE.Color(0xd8ff6a);
+  let fireflyStrength = 0;
   function updateFireflies(t, { night, rain }) {
-    const strength = THREE.MathUtils.clamp((night - 0.45) * 3, 0, 1) * (1 - rain);
+    const strength = (fireflyStrength = THREE.MathUtils.clamp((night - 0.45) * 3, 0, 1) * (1 - rain));
     fireflies.visible = strength > 0.01;
     if (!fireflies.visible) return;
     flies.forEach((f, i) => {
@@ -581,6 +595,15 @@ export function createWildlife(seed, { obstacles }) {
     // True once dolphins have joined the boat (for a first-time tip).
     get dolphins() {
       return podActive > 0 && podSeen;
+    },
+    // The kinds you can see from `you` ({ x, z }) right now, for the wildlife log.
+    spotted(you) {
+      const kinds = new Set();
+      const near = (x, z, kind) => Math.hypot(x - you.x, z - you.z) < SPOT_RANGE[kind];
+      for (const a of animals) if (a.shown > 0.5 && near(a.x, a.z, a.kind)) kinds.add(a.kind);
+      if (dolphinMesh.visible && podActive > 0 && pod.some((d) => near(d.x, d.z, 'dolphin'))) kinds.add('dolphin');
+      if (fireflyStrength > 0.3 && flies.some((f) => near(f.x, f.z, 'firefly'))) kinds.add('firefly');
+      return kinds;
     },
   };
 }
