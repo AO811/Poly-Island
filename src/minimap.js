@@ -62,6 +62,56 @@ export function createMinimap(canvas, legend) {
     ctx.restore();
   }
 
+  // s: about half the icon's size.
+  function siteIcon(kind, x, y, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#222';
+    ctx.beginPath();
+    if (kind === 'shipwreck') {
+      ctx.fillStyle = '#8a5a33';
+      ctx.moveTo(-s * 1.2, -s * 0.3);
+      ctx.lineTo(s * 1.2, -s * 0.3);
+      ctx.lineTo(s * 0.7, s * 0.6);
+      ctx.lineTo(-s * 0.7, s * 0.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.1, -s * 0.3);
+      ctx.lineTo(s * 0.5, -s * 1.2);
+      ctx.stroke();
+    } else if (kind === 'tower') {
+      ctx.fillStyle = '#b8b2a8';
+      ctx.rect(-s * 0.6, -s, s * 1.2, s * 1.8);
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'hut') {
+      ctx.fillStyle = '#a27a4f';
+      ctx.moveTo(-s, 0);
+      ctx.lineTo(0, -s);
+      ctx.lineTo(s, 0);
+      ctx.lineTo(s * 0.75, 0);
+      ctx.lineTo(s * 0.75, s * 0.8);
+      ctx.lineTo(-s * 0.75, s * 0.8);
+      ctx.lineTo(-s * 0.75, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#9d978e';
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * s * 0.9, Math.sin(a) * s * 0.9, s * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   // world: { jetty, lighthouse, fishing, treasure, boat, player, playMode, cameraYaw }
   function draw(world) {
     const size = canvas.clientWidth;
@@ -113,6 +163,20 @@ export function createMinimap(canvas, legend) {
     ctx.arc(lx, ly, 3.5 * k, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // Landmarks (style 3 islands): a little picture of each, named on the big map.
+    for (const site of world.sites ?? []) {
+      const [x, y] = toMap(site.x, site.z);
+      siteIcon(site.kind, x, y, 4 * k);
+      if (large) {
+        ctx.font = `600 ${Math.round(Math.min(9 * k, 13))}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillText(site.label, x + 1, y + 6 * k + 9);
+        ctx.fillStyle = '#fff';
+        ctx.fillText(site.label, x, y + 6 * k + 8);
+      }
+    }
 
     // Fishing spots
     ctx.strokeStyle = 'rgba(255,255,255,0.85)';

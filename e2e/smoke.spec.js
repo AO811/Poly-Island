@@ -8,7 +8,7 @@ test('start, set sail, read the clues', async ({ page }) => {
     if (msg.type() === 'error') problems.push(`console error: ${msg.text()}`);
   });
 
-  await page.goto('/?seed=4242&v=2');
+  await page.goto('/?seed=4242&v=3');
 
   // The start screen, for island #4242.
   await expect(page.locator('#loading')).toHaveCount(0);
@@ -35,9 +35,21 @@ test('start, set sail, read the clues', async ({ page }) => {
   await expect(page.locator('#clue-list li')).toHaveCount(total);
   await expect(page.locator('#clue-list li').first()).toContainText(/about \d+ m [a-z-]+ of the /);
 
+  // The captain's trail starts with a message in a bottle.
+  await expect(page.locator('#trail-clues')).toBeVisible();
+  await expect(page.locator('#trail-clue')).toContainText('message in a bottle');
+
   // A hint costs 30 seconds and marks the search area.
   await page.locator('#clue-list button').first().click();
   await expect(page.locator('#clue-list .clue-hinted')).toHaveCount(1);
+
+  // The spyglass goes up and down with Z, with a photo button while it's up.
+  await page.keyboard.press('KeyM');
+  await page.keyboard.press('KeyZ');
+  await expect(page.locator('#photo-btn')).toBeVisible();
+  await page.keyboard.press('KeyZ');
+  await expect(page.locator('#photo-btn')).toBeHidden();
+  await page.keyboard.press('KeyM');
 
   // Esc opens the pause menu.
   await page.keyboard.press('KeyM');

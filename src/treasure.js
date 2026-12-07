@@ -67,6 +67,52 @@ function makeCrate() {
   return g;
 }
 
+// For the captain's trail: a message in a bottle, a map piece in a scroll case, the chest itself.
+const glass = new THREE.MeshStandardMaterial({
+  color: 0x5fae7a,
+  transparent: true,
+  opacity: 0.75,
+  roughness: 0.2,
+  flatShading: true,
+});
+function makeBottle() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.6, 8), glass);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.14, 0.25, 8), glass);
+  neck.position.y = 0.42;
+  const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.1, 6), wood);
+  cork.position.y = 0.58;
+  const note = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.4, 0.02), sandMat);
+  g.add(body, neck, cork, note);
+  g.rotation.z = Math.PI / 2 - 0.25; // floating on its side, neck up a little
+  g.position.y = 0.15;
+  const holder = new THREE.Group();
+  holder.add(g);
+  return holder;
+}
+function makeScrollCase() {
+  const g = new THREE.Group();
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.9, 8), wood);
+  tube.rotation.z = Math.PI / 2;
+  tube.position.y = 0.2;
+  g.add(tube);
+  for (const x of [-0.45, 0.45]) {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.08, 8), gold);
+    cap.rotation.z = Math.PI / 2;
+    cap.position.set(x, 0.2, 0);
+    g.add(cap);
+  }
+  return g;
+}
+function makeCaptainsChest() {
+  const g = makeChest();
+  g.scale.setScalar(1.45);
+  const lock = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.06), gold);
+  lock.position.set(0, 0.6, 0.42);
+  g.add(lock);
+  return g;
+}
+
 // A four-pointed sparkle, drawn once on first use: bright enough to catch the eye by day.
 let sparkleTexture = null;
 function getSparkleTexture() {
@@ -185,7 +231,15 @@ export function createTreasure(plan) {
     const holder = new THREE.Group();
     holder.position.set(spot.x, afloat ? 0 : ground - 0.05, spot.z);
     holder.rotation.y = (spot.id * 2.39996) % (Math.PI * 2); // varied, and no extra random draws
-    const obj = afloat ? decorate(makeCrate(), 4, 1.2) : makeChest();
+    const obj = afloat
+      ? spot.look === 'bottle'
+        ? decorate(makeBottle(), 2.5, 0.4)
+        : decorate(makeCrate(), 4, 1.2)
+      : spot.look === 'scroll'
+        ? makeScrollCase()
+        : spot.look === 'captain'
+          ? makeCaptainsChest()
+          : makeChest();
     holder.add(obj);
     let glint = null;
     let mound = null;
@@ -203,7 +257,21 @@ export function createTreasure(plan) {
       holder.add(mound);
     }
     group.add(holder);
-    return { ...spot, holder, obj, glint, mound, sea: afloat, collected: false, digging: -1, fade: 0, near: 0 };
+    // locked: not there yet (a later step of the captain's trail); unlock() reveals it.
+    holder.visible = !spot.locked;
+    return {
+      ...spot,
+      locked: !!spot.locked,
+      holder,
+      obj,
+      glint,
+      mound,
+      sea: afloat,
+      collected: false,
+      digging: -1,
+      fade: 0,
+      near: 0,
+    };
   });
 
   const total = items.length;
@@ -232,7 +300,7 @@ export function createTreasure(plan) {
   // The buried treasure within digging reach of (x, z), if any: { item, submerged }.
   function diggable(x, z) {
     for (const it of items) {
-      if (it.sea || it.collected || it.digging >= 0) continue;
+      if (it.sea || it.locked || it.collected || it.digging >= 0) continue;
       if (Math.hypot(x - it.x, z - it.z) < DIG_RANGE) return { item: it, submerged: submerged(it) };
     }
     return null;
@@ -252,6 +320,7 @@ export function createTreasure(plan) {
     const picked = [];
     glinting = false;
     for (const it of items) {
+      if (it.locked) continue;
       const o = it.obj;
       if (it.digging >= 0 && !it.collected) {
         // Digging: the mound grows and the chest rises out of the ground.
@@ -310,10 +379,18 @@ export function createTreasure(plan) {
     for (const it of items) if (it.sea) it.obj.userData.glow.material.opacity = 0.75 * n;
   }
 
+  function unlock(id) {
+    const it = items.find((i) => i.id === id);
+    if (!it || !it.locked) return;
+    it.locked = false;
+    it.holder.visible = true;
+  }
+
   return {
     group,
     update,
     restore,
+    unlock,
     setNight,
     diggable,
     dig,

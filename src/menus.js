@@ -1,6 +1,7 @@
 import { SPECIES, formatKg } from './fishing.js';
 import { loadJournal, loadWildlife, formatTime, isDailySeed, dailySeed } from './save.js';
 import { WILDLIFE } from './animals.js';
+import { loadPhotos } from './photos.js';
 import { GAME_MODES, getDailyRule, normalizeGameMode } from './game-modes.js';
 
 // The start screen, the pause menu (with settings), the journal (fish and wildlife), and the
@@ -214,15 +215,24 @@ export function createMenus({
 
   function renderWildlife() {
     const seen = loadWildlife();
+    const photos = loadPhotos();
     const found = WILDLIFE.filter((w) => seen[w.kind]).length;
-    $('journal-summary').textContent = `${found} of ${WILDLIFE.length} animals seen`;
+    const snapped = WILDLIFE.filter((w) => photos[w.kind]?.length).length;
+    $('journal-summary').textContent =
+      `${found} of ${WILDLIFE.length} animals seen` + (snapped ? ` · ${snapped} photographed` : '');
     const date = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
     $('journal-list').innerHTML = WILDLIFE.map((w) => {
       const s = seen[w.kind];
       const islands = s ? `Seen on ${s.count} island${s.count === 1 ? '' : 's'} · first ${date(s.first)}` : w.hint;
+      // Photos are data: URLs this game made, so they're safe to put in src.
+      const pics = (photos[w.kind] ?? [])
+        .filter((p) => typeof p?.image === 'string' && p.image.startsWith('data:image/jpeg'))
+        .map((p) => `<img src="${p.image}" alt="Your photo of a ${w.name.toLowerCase()}, ${date(p.when)}" />`)
+        .join('');
       return `<li class="${s ? 'caught' : ''}">
         <span class="fish-name">${s ? w.name : '???'}</span>
         <span class="fish-stats">${islands}</span>
+        ${pics ? `<span class="wild-photos">${pics}</span>` : ''}
       </li>`;
     }).join('');
   }

@@ -51,7 +51,8 @@ export function createTouchControls({ canvas, getMode, onLook }) {
       base.style.top = `${e.clientY}px`;
       base.hidden = false;
       setKnob(0, 0);
-    } else if (mode === 'walk' && lookId === null) {
+    } else if ((mode === 'walk' || mode === 'sail') && lookId === null) {
+      // (In the boat, a drag only does something with the spyglass up: it aims it.)
       lookId = e.pointerId;
       lookLast = { x: e.clientX, y: e.clientY };
     }

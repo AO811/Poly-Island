@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createMinimap } from './minimap.js';
 import { formatTime, isDailySeed } from './save.js';
 import { headingName } from './clues.js';
+import { TRAIL_STEPS } from './trail.js';
 import { HINT_PENALTY } from './hunt.js';
 
 // The heads-up display: wind compass, status lines, the action prompt, toasts,
@@ -36,6 +37,9 @@ export function createHud({ onHint = () => {} } = {}) {
     clues: $('clues'),
     clueList: $('clue-list'),
     clueNote: $('clue-note'),
+    trail: $('trail-clues'),
+    trailClue: $('trail-clue'),
+    trailProgress: $('trail-progress'),
   };
   const minimap = createMinimap($('minimap'), $('map-legend'));
 
@@ -50,9 +54,15 @@ export function createHud({ onHint = () => {} } = {}) {
     el.clues.hidden = !show;
     if (!show) return;
     const items = s.treasure.items;
-    const key = `${s.world.seed}|${s.gameMode}|${s.treasure.foundIds.join()}|${s.hunt.hinted.join()}`;
+    const trail = s.world.trail;
+    const key = `${s.world.seed}|${s.gameMode}|${s.treasure.foundIds.join()}|${s.hunt.hinted.join()}|${trail?.step}`;
     if (key === cluesKey) return;
     cluesKey = key;
+    el.trail.hidden = !trail;
+    if (trail) {
+      setText(el.trailProgress, trail.done ? '(complete)' : `(step ${trail.step + 1} of ${TRAIL_STEPS})`);
+      setText(el.trailClue, trail.clue ?? "You found the captain's chest at the end of the trail.");
+    }
     const cost = s.timedMode ? ` (+${formatTime(HINT_PENALTY)})` : '';
     const progress = `${s.treasure.found} of ${s.treasure.total} found.`;
     setText(

@@ -51,6 +51,14 @@ export function createHunt(mode = 'treasure-hunt', { timed = true } = {}) {
     get hinted() {
       return progress.hinted;
     },
+    // Steps of the captain's trail done (a bonus: it doesn't count towards the hunt).
+    get trail() {
+      return progress.trail;
+    },
+    setTrail(steps) {
+      progress.trail = steps;
+      save();
+    },
 
     // Reveal a treasure's search area. Returns the seconds it cost (0 if untimed or already shown).
     hint(id) {

@@ -215,6 +215,23 @@
         font-size: 12px;
         color: #c5d7e6;
       }
+      #trail-clues {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px solid rgba(255, 255, 255, 0.15);
+      }
+      #trail-clues h3 {
+        margin: 0 0 4px;
+      }
+      #trail-progress {
+        font-weight: 400;
+        font-size: 12px;
+        opacity: 0.75;
+      }
+      #trail-clue {
+        margin: 0;
+        font-style: italic;
+      }
       #clue-list {
         list-style: none;
         margin: 0;
@@ -737,6 +754,19 @@
       .fish-name {
         font-weight: 600;
       }
+      .wild-photos {
+        grid-column: 1 / -1;
+        display: flex;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .wild-photos img {
+        width: 72px;
+        height: 72px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 2px solid rgba(255, 255, 255, 0.5);
+      }
       .fish-stats {
         grid-column: 1 / -1;
         font-size: 12.5px;
@@ -788,6 +818,82 @@
         height: 50px;
         border-radius: 50%;
         background: rgba(255, 255, 255, 0.6);
+      }
+      /* The lens radius (42vmin) matches LENS in spyglass.js. */
+      #spyglass {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0;
+        background: radial-gradient(
+          circle at center,
+          transparent 0 calc(42vmin - 2px),
+          rgba(20, 14, 6, 0.85) calc(42vmin - 1px) 42vmin,
+          rgba(0, 0, 0, 0.94) calc(42vmin + 4px)
+        );
+      }
+      #spyglass::before,
+      #spyglass::after {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        background: rgba(255, 255, 255, 0.55);
+      }
+      #spyglass::before {
+        width: 22px;
+        height: 1.5px;
+        margin: -0.75px 0 0 -11px;
+      }
+      #spyglass::after {
+        width: 1.5px;
+        height: 22px;
+        margin: -11px 0 0 -0.75px;
+      }
+      #spy-label {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(50% + 42vmin + 12px);
+        text-align: center;
+        color: #fff;
+        font:
+          600 15px system-ui,
+          sans-serif;
+        text-shadow: 0 1px 3px #000;
+      }
+      body.spyglass #crosshair,
+      body.spyglass #prompt {
+        visibility: hidden;
+      }
+      #photo-btn {
+        position: fixed;
+        left: 50%;
+        bottom: 64px;
+        transform: translateX(-50%);
+        padding: 12px 22px;
+        border-radius: 999px;
+        border: 2px solid rgba(255, 255, 255, 0.7);
+        background: rgba(0, 0, 0, 0.45);
+        color: #fff;
+        font:
+          600 15px system-ui,
+          sans-serif;
+      }
+      #photo-flash {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background: #fff;
+        opacity: 0;
+        transition: opacity 0.35s ease-out;
+      }
+      #photo-flash.on {
+        opacity: 0.8;
+        transition: none;
+      }
+      #spy-btn[aria-pressed='true'] {
+        background: rgba(255, 255, 255, 0.3);
       }
       #jump-btn {
         position: fixed;
@@ -984,6 +1090,7 @@
       <button id="menu-btn">Menu <span class="key">(Esc)</span></button>
       <button id="share" title="Copy a link to this exact island">Share</button>
       <button id="camera">Free camera <span class="key">(C)</span></button>
+      <button id="spy-btn" aria-pressed="false">Spyglass <span class="key">(Z)</span></button>
     </div>
 
     <div id="hud" class="glass">
@@ -1021,6 +1128,10 @@
       <h3>Clues</h3>
       <p id="clue-note"></p>
       <ol id="clue-list"></ol>
+      <section id="trail-clues" hidden>
+        <h3>Captain's trail <span id="trail-progress"></span></h3>
+        <p id="trail-clue"></p>
+      </section>
     </aside>
 
     <div id="prompt" class="glass" hidden></div>
@@ -1029,6 +1140,11 @@
     <div id="lock-hint" class="glass" hidden>Click to look around</div>
     <div id="hint"></div>
     <div id="fps" hidden></div>
+
+    <!-- Spyglass: a round lens with a dark surround, the name of what's in the middle, a photo button -->
+    <div id="spyglass" aria-hidden="true"><div id="spy-label"></div></div>
+    <button id="photo-btn" hidden>Photo <span class="key">(F)</span></button>
+    <div id="photo-flash"></div>
 
     <div id="stick" hidden><div id="stick-knob"></div></div>
     <button id="jump-btn" hidden>Jump</button>

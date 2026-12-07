@@ -231,6 +231,12 @@ export function createAudio() {
       if (!ctx) return;
       tone({ freq: 90, to: 50, dur: 0.25, vol: 0.35 });
     },
+    // A camera shutter: a quick double click.
+    shutter() {
+      if (!ctx) return;
+      noiseHit({ type: 'highpass', freq: 3000, dur: 0.03, vol: 0.18 });
+      setTimeout(() => noiseHit({ type: 'highpass', freq: 2200, dur: 0.04, vol: 0.14 }), 70);
+    },
     // Three shovelfuls of sand, then the knock of a lid.
     dig() {
       if (!ctx) return;

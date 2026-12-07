@@ -6,8 +6,18 @@ import { ImprovedNoise } from 'three/examples/jsm/math/ImprovedNoise.js';
 //   1 (legacy): a round island with one central mountain under an even forest.
 //   2: one of the ISLAND_TYPES, with its own shape, colours and plants, open groves and
 //      meadows.
+//   3: the same, plus landmarks (a shipwreck, a ruined tower...) and the captain's trail.
 export const STYLE_LEGACY = 1;
-export const STYLE_LATEST = 2;
+export const STYLE_LANDMARKS = 3;
+export const STYLE_LATEST = 3;
+
+// The style a link asks for: v=N if it's one we know; a seed without v= is from before
+// island types (legacy); no seed at all is a fresh island in the latest style.
+export function styleFromLink(params) {
+  const v = Number.parseInt(params.get('v'), 10);
+  if (v >= STYLE_LEGACY && v <= STYLE_LATEST) return v;
+  return params.has('seed') && !params.has('v') ? STYLE_LEGACY : STYLE_LATEST;
+}
 
 const noise = new ImprovedNoise();
 const smooth = (a, b, x) => {

@@ -18,8 +18,19 @@ import { createTouchControls } from './touch.js';
 import { loadSettings, saveSettings, detectQuality, QUALITY, QUALITY_ORDER } from './settings.js';
 import { recordCatch, recordSighting, loadWildlife, dailySeed, formatTime, isDailySeed } from './save.js';
 import { WILDLIFE } from './animals.js';
+import {
+  createSpyglass,
+  findSubject,
+  groundBetween,
+  treesBetween,
+  SPYGLASS_RANGE,
+  EYE_RANGE,
+  LENS,
+} from './spyglass.js';
+import { addPhoto } from './photos.js';
+import { TRAIL_STEPS } from './trail.js';
 import { createTips } from './tips.js';
-import { STYLE_LEGACY, STYLE_LATEST } from './islands.js';
+import { STYLE_LEGACY, STYLE_LATEST, styleFromLink } from './islands.js';
 import { createOrientationGate } from './orientation.js';
 import { createKeyboard, emptyInput, isMoving } from './keyboard.js';
 import { createCameraRig } from './cameras.js';
@@ -77,12 +88,20 @@ scene.fog = new THREE.Fog(0x8fd3ff, 120, 320);
 
 const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
 // Portrait phones need a wider view, or the boat fills the screen.
+// (The spyglass narrows it from this each frame.)
+const baseFov = () => (camera.aspect < 1 ? 72 : 55);
 const fitFov = () => {
-  camera.fov = camera.aspect < 1 ? 72 : 55;
+  camera.fov = baseFov();
   camera.updateProjectionMatrix();
 };
 fitFov();
 camera.position.set(110, 50, 110);
+const spyglass = createSpyglass({
+  camera,
+  getBaseFov: baseFov,
+  overlay: document.getElementById('spyglass'),
+  label: document.getElementById('spy-label'),
+});
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -163,8 +182,8 @@ let ignoreUnlock = false; // set when we release the mouse ourselves, so it does
 
 const HINTS = {
   intro: '',
-  sail: 'W sail · S back-paddle · A/D steer · E dock / go ashore / fish · M map & clues · C free camera · Esc menu',
-  walk: 'WASD walk · Shift run · Space jump · mouse look · E dig / interact · M map & clues · C free camera · Esc menu',
+  sail: 'W sail · S back-paddle · A/D steer · E dock / go ashore / fish · Z spyglass · M map & clues · C free camera · Esc menu',
+  walk: 'WASD walk · Shift run · Space jump · mouse look · E dig / interact · Z spyglass · M map & clues · C free camera · Esc menu',
   orbit: 'Drag to orbit · scroll to zoom · right-drag to pan · C to go back',
 };
 const ui = {
@@ -182,6 +201,7 @@ function releaseMouse() {
 
 function setMode(next) {
   if (next !== 'walk') releaseMouse();
+  spyglass.set(false);
   controls.enabled = next === 'orbit';
   if (next === 'orbit') {
     controls.target.copy(playMode === 'walk' ? camera.position : boat.object.position);
@@ -217,8 +237,10 @@ const touch = createTouchControls({
   canvas: renderer.domElement,
   getMode: () => mode,
   onLook: (dx, dy) => {
-    // Same feel as mouse look: yaw on X, pitch on Y, no roll.
-    const k = 0.005 * settings.sensitivity;
+    if (spyglass.up && mode === 'sail') return spyglass.aim(dx * settings.sensitivity, dy * settings.sensitivity);
+    if (mode !== 'walk') return;
+    // Same feel as mouse look: yaw on X, pitch on Y, no roll (steadier through the spyglass).
+    const k = 0.005 * settings.sensitivity * spyglass.steady;
     lookEuler.setFromQuaternion(camera.quaternion);
     lookEuler.y -= dx * k;
     lookEuler.x = THREE.MathUtils.clamp(lookEuler.x - dy * k, -1.4, 1.4);
@@ -288,13 +310,15 @@ function runAction() {
 
 const keyboard = createKeyboard({
   onPress(e) {
-    if (e.code === 'Escape') return menus.escape();
+    if (e.code === 'Escape') return spyglass.up && !paused ? spyglass.set(false) : menus.escape();
     if (e.code === 'KeyN') return audio.toggleMute();
     if (paused || mode === 'intro') return;
     if (e.code === 'KeyC') toggleOrbit();
     if (e.code === 'KeyE') runAction();
     if (e.code === 'KeyM') hud.minimap.toggle();
     if (e.code === 'KeyJ') menus.openJournal();
+    if (e.code === 'KeyZ') toggleSpyglass();
+    if (e.code === 'KeyF') takePhoto();
   },
 });
 document.getElementById('prompt').addEventListener('click', runAction);
@@ -311,8 +335,7 @@ const cameras = createCameraRig(camera);
 // ---------- Building islands ----------
 const initialSeed = parseInt(params.get('seed'), 10) > 0 ? parseInt(params.get('seed'), 10) : dailySeed();
 // Links from before island types (a seed but no v=) keep their original island.
-const initialStyle =
-  params.has('seed') && (!params.has('v') || params.get('v') === String(STYLE_LEGACY)) ? STYLE_LEGACY : STYLE_LATEST;
+const initialStyle = styleFromLink(params);
 
 // Saved progress is per island: the same number in another style is another island.
 const progressKey = (seed, style) => (style === STYLE_LEGACY ? seed : `${seed}v${style}`);
@@ -343,6 +366,11 @@ function generate(seed, { keepPlace = false, style = STYLE_LATEST } = {}) {
 
   hunt.load(progressKey(seed, style), world.treasure);
   world.treasure.group.visible = gameMode !== 'fishing-trip';
+  if (world.trail) {
+    world.trail.restore(hunt.trail);
+    world.trail.group.visible = gameMode !== 'fishing-trip';
+  }
+  discoveries.setTotal(3 + world.sites.length);
   hud.minimap.paintTerrain();
   hud.setIsland(seed, world.kind);
 
@@ -448,6 +476,7 @@ function updateDiscoveries() {
   if (gameMode !== 'explore') return;
   const actor = playMode === 'walk' ? player.state : boat.state;
   const landmarks = [
+    ...world.sites.map((s) => ({ id: s.kind, name: s.label, x: s.x, z: s.z, reach: 12 })),
     { id: 'lighthouse', name: 'Lighthouse', x: world.lighthouse.x, z: world.lighthouse.z, reach: 12 },
     { id: 'far-isle', name: 'Far Isle', x: world.islands[1].x, z: world.islands[1].z, reach: world.islands[1].r },
     { id: 'cairn', name: 'Far Isle cairn', x: world.cairn.position.x, z: world.cairn.position.z, reach: 8 },
@@ -559,6 +588,19 @@ function onFishingEvent(kind, text, fish) {
       hud.toast(first ? `${text} New species for your journal!` : record ? `${text} A new record!` : text, 3, 'catch');
     }
   }
+}
+
+// A step of the captain's trail is done (1: the bottle ... 4: the chest).
+function onTrailStep(step) {
+  hunt.setTrail(step);
+  const clues = touch.enabled ? 'Open the map to read it.' : 'Press M to read it.';
+  if (step >= TRAIL_STEPS) {
+    audio.play.fanfare();
+    hud.toast("The captain's chest! You've followed the captain's trail to the end.", 5, 'goal');
+    return;
+  }
+  audio.play.discovery();
+  hud.toast(step === 1 ? `A message in a bottle! ${clues}` : `A piece of the captain's map! ${clues}`, 4, 'treasure');
 }
 
 function onTreasure(picked) {
@@ -715,6 +757,122 @@ if (params.has('play')) {
 } // skip the start screen
 else menus.showStart({ seed: initialSeed, best: hunt.best, challenge: hunt.challenge, mode: gameMode });
 
+// ---------- Spyglass and wildlife photos ----------
+const spyBtn = document.getElementById('spy-btn');
+const photoBtn = document.getElementById('photo-btn');
+const photoFlash = document.getElementById('photo-flash');
+
+function toggleSpyglass() {
+  if (paused || (mode !== 'sail' && mode !== 'walk')) return;
+  spyglass.toggle({ heading: boat.state.heading });
+  tips.once(
+    'spyglass',
+    touch.enabled
+      ? 'Drag to aim. Tap Photo to snap an animal for your journal.'
+      : `${mode === 'sail' ? 'Drag to aim, s' : 'S'}croll to zoom. Press F to photograph an animal for your journal.`,
+    5
+  );
+}
+spyBtn.addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  toggleSpyglass();
+});
+photoBtn.addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  takePhoto();
+});
+// Zoom with the wheel while it's up.
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if (!spyglass.up || paused) return;
+    e.preventDefault();
+    spyglass.zoomBy(e.deltaY > 0 ? 1 / 1.15 : 1.15);
+  },
+  { passive: false }
+);
+// Aim with a mouse drag in the boat (on foot, mouse look aims it; touch drags come via touch.js).
+let aimDrag = null;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && spyglass.up && mode === 'sail') aimDrag = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('pointermove', (e) => {
+  if (!aimDrag || !spyglass.up) return;
+  spyglass.aim((e.clientX - aimDrag.x) * settings.sensitivity, (e.clientY - aimDrag.y) * settings.sensitivity);
+  aimDrag = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('pointerup', () => (aimDrag = null));
+
+// Hills, trees and rocks all hide an animal.
+const hidden = (a, b) => groundBetween(a, b) || treesBetween(world.obstacles, a, b);
+
+// What's in the middle of the view: animals (by name) and, through the spyglass, landmarks.
+function lensSubjects() {
+  const animals = world.wildlife.subjects().map((a) => ({ ...a, name: WILDLIFE.find((w) => w.kind === a.kind).name }));
+  return animals;
+}
+function landmarkSubjects() {
+  return world.landmarks.map((l) => ({ ...l, kind: null, y: Math.max(heightAt(l.x, l.z), 0) + 2 }));
+}
+let labelTimer = 0;
+function updateSpyLabel(dt) {
+  if (!spyglass.up || (labelTimer -= dt) > 0) return;
+  labelTimer = 0.25;
+  const seen =
+    findSubject(camera, lensSubjects(), { range: SPYGLASS_RANGE, lens: 0.12, blocked: hidden }) ??
+    findSubject(camera, landmarkSubjects(), { range: 400, lens: 0.12 });
+  if (!seen) return spyglass.setLabel('');
+  const name = seen.name.charAt(0).toUpperCase() + seen.name.slice(1);
+  spyglass.setLabel(`${name} · ${Math.round(seen.distance)} m`);
+}
+
+// Asked for now; taken just after the next frame is drawn, while the picture is still there.
+let photoWanted = null;
+function takePhoto() {
+  if (paused || (mode !== 'sail' && mode !== 'walk')) return;
+  const subject = findSubject(camera, lensSubjects(), {
+    range: spyglass.up ? SPYGLASS_RANGE : EYE_RANGE,
+    lens: spyglass.up ? LENS : 0.3,
+    blocked: hidden,
+  });
+  audio.play.shutter();
+  photoFlash.classList.add('on');
+  requestAnimationFrame(() => photoFlash.classList.remove('on'));
+  if (!subject) {
+    hud.toast(spyglass.up ? 'No animal in the lens' : 'No animal close enough: try the spyglass (Z)', 2.5);
+    return;
+  }
+  photoWanted = subject;
+}
+
+// The middle of the frame (the lens), shrunk to a small JPEG for the journal.
+const thumb = document.createElement('canvas');
+thumb.width = thumb.height = 160;
+function capturePhoto() {
+  const subject = photoWanted;
+  photoWanted = null;
+  const src = renderer.domElement;
+  const side = Math.min(src.width, src.height) * (spyglass.up ? LENS * 2 : 0.6);
+  thumb
+    .getContext('2d')
+    .drawImage(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 0, 0, thumb.width, thumb.height);
+  const { first, saved } = addPhoto(subject.kind, thumb.toDataURL('image/jpeg', 0.75));
+  if (!seenHere.has(subject.kind)) {
+    seenHere.add(subject.kind);
+    recordSighting(subject.kind);
+  }
+  if (!saved) hud.toast('Photo not saved: browser storage is full', 3, 'system');
+  else
+    hud.toast(
+      first
+        ? `First photo of a ${subject.name.toLowerCase()}! It's in your journal.`
+        : `Photo of a ${subject.name.toLowerCase()} saved to your journal`,
+      3,
+      'discovery'
+    );
+  if (first && saved) audio.play.discovery();
+}
+
 // ---------- Wildlife log ----------
 // Each kind counts once per island visit (seenHere); the first sighting ever goes in the journal.
 let spotTimer = 0;
@@ -765,7 +923,7 @@ function coach(dt) {
       5
     );
   }
-  if (mode === 'walk' && gameMode !== 'fishing-trip' && world.treasure.glinting) {
+  if (mode === 'walk' && gameMode !== 'fishing-trip' && (world.treasure.glinting || world.trail?.glinting)) {
     const how = touch.enabled ? 'tap Dig here' : 'press E to dig';
     tips.once('glint', `Something glints in the ground nearby. Stand on the spot and ${how}.`, 5);
   }
@@ -803,6 +961,7 @@ renderer.setAnimationLoop(() => {
   world.jetty.setNight(night, t);
   boat.setNight(night, t + 1.7);
   world.treasure.setNight(night);
+  world.trail?.setNight(night);
   world.lighthouse.setNight(night);
   world.lighthouse.update(t);
   world.currents.update(t);
@@ -833,6 +992,15 @@ renderer.setAnimationLoop(() => {
     gameMode !== 'fishing-trip' && playMode === 'sail' && mode !== 'intro' ? boat.state : null
   );
   if (picked.length) onTreasure(picked);
+  if (world.trail && gameMode !== 'fishing-trip') {
+    const step = world.trail.update(
+      dt,
+      t,
+      playMode === 'walk' && mode !== 'intro' ? player.state : null,
+      playMode === 'sail' && mode !== 'intro' ? boat.state : null
+    );
+    if (step) onTrailStep(step);
+  }
   hunt.tick(dt);
 
   world.fishing.update(dt, t, interactions.angler());
@@ -841,6 +1009,12 @@ renderer.setAnimationLoop(() => {
   if (mode === 'intro') cameras.intro(t);
   else if (mode === 'sail') cameras.follow(dt, boat.state);
   else if (mode === 'orbit') controls.update();
+  spyglass.apply(realDt, mode === 'sail' ? boat.object.position : null);
+  boat.object.visible = !(spyglass.up && mode === 'sail'); // you're standing in it: it would fill the lens
+  player.setSensitivity(settings.sensitivity * spyglass.steady);
+  spyBtn.setAttribute('aria-pressed', String(spyglass.up));
+  photoBtn.hidden = !spyglass.up;
+  if (!paused) updateSpyLabel(realDt);
 
   // Sound follows whoever you are: the boat, or your ears on foot.
   shoreTimer -= realDt;
@@ -890,6 +1064,7 @@ renderer.setAnimationLoop(() => {
   });
   adaptQuality(frameTime);
   renderer.render(scene, camera);
+  if (photoWanted) capturePhoto();
 });
 
 // Dev-server only (stripped from production builds): a handle for poking at the game from the console.

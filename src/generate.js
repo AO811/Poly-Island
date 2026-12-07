@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { rand } from './rng.js';
 import { useSeed, getIslands, buildTerrain, buildHeightTexture, heightAt, islandKind } from './world.js';
-import { STYLE_LEGACY, STYLE_LATEST } from './islands.js';
+import { STYLE_LEGACY, STYLE_LATEST, STYLE_LANDMARKS } from './islands.js';
+import { placeSites, footprint, createSiteMeshes } from './landmarks.js';
+import { planTrail, trailClues, createTrail } from './trail.js';
 import { Obstacles, scatterProps, makeCairn } from './props.js';
 import { createJetty } from './jetty.js';
 import { createLighthouse } from './lighthouse.js';
@@ -44,7 +46,14 @@ export function buildWorld(seed, quality, style = STYLE_LATEST) {
   const { terrains, heightMaps } = terrain;
 
   const obstacles = new Obstacles();
-  const avoid = (x, z) => jetty.contains(x, z, 2.5) || nearLighthouse(x, z, 5);
+  // Landmarks (style 3 on): placed before the trees, which then keep clear of them.
+  const sites =
+    style >= STYLE_LANDMARKS
+      ? placeSites(islands[0], { rand, avoid: (x, z, r) => jetty.contains(x, z, r) || nearLighthouse(x, z, r + 20) })
+      : [];
+  for (const site of sites) for (const c of footprint(site)) obstacles.add(c.x, c.z, c.r);
+  const nearSite = (x, z) => sites.some((s) => Math.hypot(x - s.x, z - s.z) < s.flat + 1.5);
+  const avoid = (x, z) => jetty.contains(x, z, 2.5) || nearLighthouse(x, z, 5) || nearSite(x, z);
   const propGroups = islands.map((isl) =>
     scatterProps(isl, {
       obstacles,
@@ -56,10 +65,9 @@ export function buildWorld(seed, quality, style = STYLE_LATEST) {
   obstacles.add(lighthouse.x, lighthouse.z, lighthouse.radius);
   const cairn = makeCairn(islands[1], obstacles);
 
-  const plan = planTreasure(
-    (x, z) => !jetty.contains(x, z, 3) && !nearLighthouse(x, z, 5) && !obstacles.near(x, z, 1.0)
-  );
-  const landmarks = findLandmarks({ islands, jetty, lighthouse, cairn });
+  const isClear = (x, z) => !jetty.contains(x, z, 3) && !nearLighthouse(x, z, 5) && !obstacles.near(x, z, 1.0);
+  const plan = planTreasure(isClear);
+  const landmarks = findLandmarks({ islands, jetty, lighthouse, cairn, sites });
   const clueContext = {
     landmarks,
     groundAt: heightAt,
@@ -82,6 +90,17 @@ export function buildWorld(seed, quality, style = STYLE_LATEST) {
   // Start with a breeze across the jetty, so you can sail straight off.
   const windAngle = jetty.berth.heading + ((rand() < 0.5 ? 1 : -1) * Math.PI) / 2 + (rand() - 0.5) * 0.6;
 
+  // The captain's trail (style 3 on): a bonus hunt from a message in a bottle.
+  let trail = null;
+  if (style >= STYLE_LANDMARKS) {
+    const steps = planTrail({ rand, isClear, taken: plan, sites, main: islands[0], far: islands[1] });
+    if (steps) {
+      const clues = trailClues(steps, clueContext);
+      trail = createTrail(steps.map((step, i) => ({ ...step, clue: clues[i] })));
+    }
+  }
+  const siteMeshes = createSiteMeshes(sites);
+
   const group = new THREE.Group();
   group.add(
     ...terrains,
@@ -92,8 +111,10 @@ export function buildWorld(seed, quality, style = STYLE_LATEST) {
     treasure.group,
     fishing.group,
     currents.group,
-    wildlife.group
+    wildlife.group,
+    siteMeshes
   );
+  if (trail) group.add(trail.group);
 
   return {
     seed,
@@ -111,6 +132,8 @@ export function buildWorld(seed, quality, style = STYLE_LATEST) {
     wildlife,
     cairn,
     landmarks,
+    sites,
+    trail,
     windAngle,
     dispose() {
       group.traverse((o) => {
@@ -135,7 +158,7 @@ function summitOf(isl) {
 
 // Things you can see from a distance and find on the map, for treasure clues.
 // No random draws here: adding or changing landmarks never moves anything else.
-export function findLandmarks({ islands, jetty, lighthouse, cairn }) {
+export function findLandmarks({ islands, jetty, lighthouse, cairn, sites = [] }) {
   const main = islands[0];
   const far = islands[1];
   const summit = summitOf(main);
@@ -146,5 +169,6 @@ export function findLandmarks({ islands, jetty, lighthouse, cairn }) {
     { name: 'the summit', x: summit.x, z: summit.z, island: main.name, for: ['land'] },
     { name: 'the cairn', x: cairn.position.x, z: cairn.position.z, island: far.name, for: ['land', 'sea'] },
     { name: 'the Far Isle', x: far.x, z: far.z, island: null, for: ['sea'] },
+    ...sites.map((s) => ({ name: s.name, x: s.x, z: s.z, island: main.name, for: s.for })),
   ];
 }

@@ -56,7 +56,8 @@ function write(data) {
   }
 }
 
-const blank = () => ({ found: [], hinted: [], elapsed: 0, started: false, best: null, played: Date.now() });
+// trail: how many steps of the captain's trail are done (style 3 islands).
+const blank = () => ({ found: [], hinted: [], trail: 0, elapsed: 0, started: false, best: null, played: Date.now() });
 
 // One island's progress, with anything malformed replaced by a fresh start's value.
 function cleanProgress(p) {
@@ -65,6 +66,7 @@ function cleanProgress(p) {
   const ids = (v) => (Array.isArray(v) ? v.filter(Number.isInteger) : []);
   out.found = ids(p.found);
   out.hinted = ids(p.hinted);
+  if (Number.isInteger(p.trail) && p.trail >= 0 && p.trail <= 10) out.trail = p.trail;
   if (Number.isFinite(p.elapsed) && p.elapsed >= 0) out.elapsed = p.elapsed;
   out.started = p.started === true;
   if (Number.isFinite(p.best) && p.best > 0) out.best = p.best;

@@ -24,6 +24,7 @@ export const WILDLIFE = [
   { kind: 'firefly', name: 'Firefly', hint: 'Glows over the meadows after dark', spot: 20 },
 ];
 const SPOT_RANGE = Object.fromEntries(WILDLIFE.map((w) => [w.kind, w.spot]));
+const BODY_HEIGHT = { crab: 0.15, rabbit: 0.25, bird: 0.15, deer: 1.0, goat: 0.7 }; // where to aim
 
 // ---------- Models: each faces +z, standing on y = 0 ----------
 const box = (w, h, d, color, x = 0, y = 0, z = 0) => {
@@ -595,6 +596,21 @@ export function createWildlife(seed, { obstacles }) {
     // True once dolphins have joined the boat (for a first-time tip).
     get dolphins() {
       return podActive > 0 && podSeen;
+    },
+    // Everything that could be photographed right now: [{ kind, x, y, z }], y at mid-body.
+    subjects() {
+      const list = [];
+      for (const a of animals) {
+        if (a.shown > 0.5) list.push({ kind: a.kind, x: a.x, y: a.y + BODY_HEIGHT[a.kind] * a.scale, z: a.z });
+      }
+      if (dolphinMesh.visible && podActive > 0)
+        for (const d of pod) list.push({ kind: 'dolphin', x: d.x, y: d.y, z: d.z });
+      if (fireflyStrength > 0.3) {
+        for (let i = 0; i < flies.length; i++) {
+          list.push({ kind: 'firefly', x: flyPos[i * 3], y: flyPos[i * 3 + 1], z: flyPos[i * 3 + 2] });
+        }
+      }
+      return list;
     },
     // The kinds you can see from `you` ({ x, z }) right now, for the wildlife log.
     spotted(you) {

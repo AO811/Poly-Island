@@ -50,14 +50,18 @@ export function createFishingGoal(target = 5) {
   };
 }
 
-export function createDiscoveryTracker() {
+// total: how many landmarks this island has (3, plus any from islands.js style 3).
+export function createDiscoveryTracker(total = 3) {
   const found = new Set();
   return {
     get found() {
       return found.size;
     },
     get total() {
-      return 3;
+      return total;
+    },
+    setTotal(n) {
+      total = n;
     },
     discover(id) {
       if (found.has(id)) return false;

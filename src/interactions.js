@@ -106,13 +106,20 @@ export function createInteractions({
         },
       };
     }
-    const buried = canDig() ? treasure.diggable(p.x, p.z) : null;
+    // The island's treasure, or the next piece of the captain's trail.
+    const { trail } = getWorld();
+    let source = treasure;
+    let buried = canDig() ? treasure.diggable(p.x, p.z) : null;
+    if (!buried && canDig() && trail) {
+      source = trail.treasure;
+      buried = source.diggable(p.x, p.z);
+    }
     if (buried?.submerged) return { label: 'Under water: dig at low tide', run: () => {} };
     if (buried) {
       return {
         label: 'Dig here',
         run: () => {
-          if (treasure.dig(buried.item)) onDig(buried.item);
+          if (source.dig(buried.item)) onDig(buried.item);
         },
       };
     }

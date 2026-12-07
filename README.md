@@ -23,8 +23,9 @@ Sail, explore and hunt for treasure on a low-poly island that's generated fresh 
   Stuck? A hint marks a search area on the map, but adds 30 seconds to your time. The clock starts when you first move. When you've found everything, a result card sums up your run and **Share result** copies it with a link that challenges a friend to beat your time.
 
 - **Play today's island.** Everyone gets the same island each day (by UTC date). You can also roll a random one, or open any island by number.
-- **Every island is different.** Each is a forest, highland, volcanic or meadow isle with its own shape: bays and headlands, a ridge of peaks above sea cliffs, or a cone with a crater. Trees gather in groves with open meadows and flowers between them.
-- **Meet the wildlife.** Crabs scuttle along the beaches, deer and rabbits graze in the meadows, goats keep to the high rocks and birds take off as you come near. Dolphins sometimes swim alongside the boat, fireflies come out at night, and everything takes shelter in the rain. Each animal you see goes in the wildlife log in your **journal** (**J**): seven to find, with a hint for each one you haven't seen yet.
+- **Every island is different.** Each is a forest, highland, volcanic or meadow isle with its own shape: bays and headlands, a ridge of peaks above sea cliffs, or a cone with a crater. Trees gather in groves with open meadows and flowers between them. Each island also has two landmarks to find, chosen to suit it: a shipwreck on the beach, a ruined tower on high ground, a fisher's hut or a ring of standing stones.
+- **Follow the captain's trail.** A message in a bottle drifts somewhere off the island. Sail up to it and it starts a second hunt, one clue at a time: half of an old map buried near a landmark, the other half on the Far Isle, and finally the captain's chest. The clue to follow is on the map (**M**).
+- **Meet the wildlife.** Crabs scuttle along the beaches, deer and rabbits graze in the meadows, goats keep to the high rocks and birds take off as you come near. Dolphins sometimes swim alongside the boat, fireflies come out at night, and everything takes shelter in the rain. Each animal you see goes in the wildlife log in your **journal** (**J**): seven to find, with a hint for each one you haven't seen yet. Raise the **spyglass** (**Z**) to bring far things close: it names the animal or landmark in the middle of the lens, and **F** takes a photo for your journal.
 - **Sail to the Far Isle,** a low, palm-covered island a long sail away. Find it on the map (**M**).
 - **Fish** at the rippling spots in the shallows, from the boat or the shore. Wait for a bite, then strike before it gets away. Six species, from sardines to the legendary golden grouper, are recorded in your **journal** (**J**).
 - **Climb the lighthouse** for a view across the island. At night its beam sweeps the sea.
@@ -64,6 +65,8 @@ Treasure progress is saved separately for each mode; timed modes also keep separ
 | **E**         | Dock, go ashore, fish                       | Dig, board the boat, climb the lighthouse, fish |
 | **M**         | The large map and treasure clues            | The large map and treasure clues                |
 | **J**         | Journal (fish and wildlife)                 | Journal (fish and wildlife)                     |
+| **Z**         | Spyglass (scroll to zoom, drag to aim)      | Spyglass (scroll to zoom)                       |
+| **F**         | Photograph an animal                        | Photograph an animal                            |
 | **C**         | Free camera (drag to orbit, scroll to zoom) | Free camera                                     |
 | **N**         | Sound on/off                                | Sound on/off                                    |
 | **Esc**       | Menu and settings                           | Menu and settings                               |
@@ -116,17 +119,17 @@ Every push and pull request runs lint, the format check, the unit tests, the bui
 
 ### URL options
 
-| Option           | What it does                                                                                                                     |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `?seed=4242`     | Rebuilds island #4242: the same terrain, trees, jetty, lighthouse, treasure and fishing spots. Without it you get today's island |
-| `&v=2`           | Which style of island to build. New links include it; a link without it (shared before island types) opens the original style    |
-| `?mode=explore`  | Starts in `explore`, `treasure-hunt`, `storm-run`, `fishing-trip` or `daily-challenge` mode. Defaults to `treasure-hunt`         |
-| `&beat=252`      | A time to beat, in seconds. Share links add this after you've finished a hunt                                                    |
-| `?time=0.9`      | Start at a time of day (0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset)                                                 |
-| `?weather=storm` | Start in `clear`, `breezy`, `rain` or `storm` weather                                                                            |
-| `?tide=low`      | Start at `low` or `high` tide (or a number from -1 to 1)                                                                         |
-| `?fps`           | Show the frame-rate counter                                                                                                      |
-| `?play`          | Skip the start screen                                                                                                            |
+| Option           | What it does                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `?seed=4242`     | Rebuilds island #4242: the same terrain, trees, jetty, lighthouse, treasure and fishing spots. Without it you get today's island                                        |
+| `&v=3`           | Which style of island to build: 1 is the original, 2 adds island types, 3 adds landmarks and the captain's trail. New links include it; a link without it opens style 1 |
+| `?mode=explore`  | Starts in `explore`, `treasure-hunt`, `storm-run`, `fishing-trip` or `daily-challenge` mode. Defaults to `treasure-hunt`                                                |
+| `&beat=252`      | A time to beat, in seconds. Share links add this after you've finished a hunt                                                                                           |
+| `?time=0.9`      | Start at a time of day (0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset)                                                                                        |
+| `?weather=storm` | Start in `clear`, `breezy`, `rain` or `storm` weather                                                                                                                   |
+| `?tide=low`      | Start at `low` or `high` tide (or a number from -1 to 1)                                                                                                                |
+| `?fps`           | Show the frame-rate counter                                                                                                                                             |
+| `?play`          | Skip the start screen                                                                                                                                                   |
 
 ## How it works
 
@@ -138,6 +141,8 @@ Every push and pull request runs lint, the format check, the unit tests, the bui
 | [`src/world.js`](src/world.js)                                           | Island and sandbar shapes (layered Perlin noise with a radial falloff), flat-shaded terrain, and height textures                        |
 | [`src/islands.js`](src/islands.js)                                       | Island types (forest, highland, volcanic, meadow): their shapes, colours, plants and groves, and the island styles                      |
 | [`src/animals.js`](src/animals.js)                                       | Wildlife: placement by habitat, wandering, grazing, fleeing and flying, dolphins and fireflies; each moving part is one instanced batch |
+| [`src/landmarks.js`](src/landmarks.js), [`src/trail.js`](src/trail.js)   | Landmarks (where each kind can stand, and their models) and the captain's trail (where each step goes, its clues and progress)          |
+| [`src/spyglass.js`](src/spyglass.js), [`src/photos.js`](src/photos.js)   | The spyglass (zoom, aiming from the deck, what's in the lens, sight lines) and the wildlife photo album                                 |
 | [`src/rules.js`](src/rules.js)                                           | Where you can stand, wade, swim and sail, taking the tide into account                                                                  |
 | [`src/environment.js`](src/environment.js)                               | Weather, wind, tides, rain, lightning, clouds and birds                                                                                 |
 | [`src/water.js`](src/water.js)                                           | Waves moved on the GPU, shallow-water colour, shoreline foam, sky reflection and sun glint                                              |
