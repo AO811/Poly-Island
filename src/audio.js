@@ -194,6 +194,11 @@ export function createAudio() {
         tone({ type: 'triangle', freq: f, dur: 0.6, vol: 0.12, delay: i * 0.13 })
       );
     },
+    ignite() {
+      if (!ctx) return;
+      noiseHit({ type: 'lowpass', freq: 300, sweepTo: 3200, dur: 0.7, vol: 0.28 });
+      tone({ type: 'triangle', freq: 110, to: 160, dur: 0.5, vol: 0.12 });
+    },
     splash() {
       if (!ctx) return;
       noiseHit({ type: 'lowpass', freq: 2500, sweepTo: 300, dur: 0.45, vol: 0.3 });

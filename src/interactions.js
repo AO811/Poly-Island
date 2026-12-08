@@ -1,5 +1,5 @@
 // What pressing E (or tapping the prompt) does right now: dock, go ashore, board,
-// climb the lighthouse, dig for treasure, fish, or swim back when the tide has come in.
+// climb the lighthouse or the ruined tower (and light its beacon), dig for treasure, fish, or swim back when the tide has come in.
 
 export function createInteractions({
   getWorld,
@@ -12,6 +12,7 @@ export function createInteractions({
   setMode,
   onDock = () => {},
   onDig = () => {},
+  onBeacon = () => {},
   canDig = () => true,
 }) {
   function goAshore(x, z) {
@@ -86,12 +87,22 @@ export function createInteractions({
 
     // On foot.
     const p = player.state;
-    if (rules.onGallery) {
+    const perch = rules.perch;
+    if (perch) {
+      if (perch.beacon && !perch.beacon.lit()) {
+        return {
+          label: 'Light the beacon',
+          run: () => {
+            perch.beacon.light();
+            onBeacon();
+          },
+        };
+      }
       return {
         label: 'Climb down',
         run: () => {
-          rules.onGallery = false;
-          const d = lighthouse.doorStep;
+          rules.perch = null;
+          const d = perch.exit;
           player.placeAt(d.x, d.z, d.lookX, d.lookZ);
         },
       };
@@ -100,7 +111,13 @@ export function createInteractions({
       return {
         label: 'Climb the lighthouse',
         run: () => {
-          rules.onGallery = true;
+          rules.perch = {
+            y: lighthouse.galleryY,
+            contains: lighthouse.onGallery,
+            surface: 'metal',
+            label: 'Up the lighthouse',
+            exit: lighthouse.doorStep,
+          };
           const g = lighthouse.galleryStart;
           player.placeAt(g.x, g.z, g.lookX, g.lookZ);
         },
@@ -120,6 +137,18 @@ export function createInteractions({
         label: 'Dig here',
         run: () => {
           if (source.dig(buried.item)) onDig(buried.item);
+        },
+      };
+    }
+    // After digging, so treasure buried by the doorway can still be dug up.
+    const { ruin } = getWorld();
+    if (ruin?.nearDoor(p.x, p.z)) {
+      return {
+        label: 'Climb the ruined tower',
+        run: () => {
+          rules.perch = ruin.perch;
+          const s = ruin.topStart;
+          player.placeAt(s.x, s.z, s.lookX, s.lookZ);
         },
       };
     }

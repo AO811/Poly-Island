@@ -51,6 +51,21 @@ describe('rules and the tide', () => {
     }
   });
 
+  it('stands you on a perch (the lighthouse or the tower top) until you climb down', () => {
+    useSeed(42);
+    const perch = { y: 30, surface: 'rock', contains: (x) => x > 1 && x < 2 };
+    rules.perch = perch;
+    expect(rules.onGallery).toBe(true);
+    expect(rules.groundAt(1.5, 0)).toBe(30);
+    expect(rules.canStand(1.5, 0)).toBe(true);
+    expect(rules.canStand(3, 0)).toBe(false);
+    expect(rules.surfaceAt(1.5, 0)).toBe('rock');
+    expect(rules.isSwimming(1.5, 0)).toBe(false);
+    rules.onGallery = false; // what leaving walk mode does
+    expect(rules.perch).toBe(null);
+    expect(rules.groundAt(0, 0)).toBe(heightAt(0, 0));
+  });
+
   it('names the surface underfoot from the height', () => {
     useSeed(42);
     let sand = null;

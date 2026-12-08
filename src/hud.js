@@ -137,7 +137,7 @@ export function createHud({ onHint = () => {} } = {}) {
       const current = b.currentAlong > 0.35 ? ' · with current' : b.currentAlong < -0.35 ? ' · against current' : '';
       return `${Math.abs(b.speed).toFixed(1)} kn · ${b.pointOfSail}${current}`;
     }
-    if (s.onGallery) return 'Up the lighthouse';
+    if (s.onGallery) return s.perchLabel ?? 'Up the lighthouse';
     return s.swimming ? 'Swimming!' : 'On foot';
   }
 

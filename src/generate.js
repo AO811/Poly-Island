@@ -7,6 +7,7 @@ import { planTrail, trailClues, createTrail } from './trail.js';
 import { Obstacles, scatterProps, makeCairn } from './props.js';
 import { createJetty } from './jetty.js';
 import { createLighthouse } from './lighthouse.js';
+import { createRuin } from './ruin.js';
 import { planTreasure, createTreasure } from './treasure.js';
 import { createFishing } from './fishing.js';
 import { createCurrentField } from './currents.js';
@@ -100,6 +101,9 @@ export function buildWorld(seed, quality, style = STYLE_LATEST) {
     }
   }
   const siteMeshes = createSiteMeshes(sites);
+  // The ruined tower can be climbed, and has a beacon on top to light.
+  const towerSite = sites.find((s) => s.kind === 'tower');
+  const ruin = towerSite ? createRuin(towerSite) : null;
 
   const group = new THREE.Group();
   group.add(
@@ -115,6 +119,7 @@ export function buildWorld(seed, quality, style = STYLE_LATEST) {
     siteMeshes
   );
   if (trail) group.add(trail.group);
+  if (ruin) group.add(ruin.group);
 
   return {
     seed,
@@ -133,6 +138,7 @@ export function buildWorld(seed, quality, style = STYLE_LATEST) {
     cairn,
     landmarks,
     sites,
+    ruin,
     trail,
     windAngle,
     dispose() {

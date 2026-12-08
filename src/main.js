@@ -284,6 +284,10 @@ const interactions = createInteractions({
     hud.toast('Docked at the jetty', 2, 'dock');
   },
   onDig: () => audio.play.dig(),
+  onBeacon: () => {
+    audio.play.ignite();
+    hud.toast('The beacon is lit! After dark you can see it from far out at sea.', 4, 'treasure');
+  },
   canDig: () => gameMode !== 'fishing-trip',
 });
 
@@ -966,6 +970,8 @@ renderer.setAnimationLoop(() => {
   world.trail?.setNight(night);
   world.lighthouse.setNight(night);
   world.lighthouse.update(t);
+  world.ruin?.setNight(night);
+  world.ruin?.update(t, camera.position);
   world.currents.update(t);
   world.wildlife.update(dt, t, {
     camera: camera.position,
@@ -1061,6 +1067,7 @@ renderer.setAnimationLoop(() => {
     fishingGoal,
     discoveries,
     onGallery: rules.onGallery,
+    perchLabel: rules.perch?.label,
     swimming: playMode === 'walk' && rules.isSwimming(player.state.x, player.state.z),
     quality: qualityName,
   });
