@@ -221,6 +221,8 @@ function setMode(next) {
 
 function updateLockHint() {
   ui.lockHint.hidden = !(mode === 'walk' && !player.look.isLocked && !touch.enabled && !paused);
+  // Sailing is keyboard-driven, so hide the mouse over the view (buttons and menus still show it).
+  renderer.domElement.style.cursor = mode === 'sail' && !paused ? 'none' : '';
 }
 
 // Freeze the game (menus, the result card, the rotate-your-phone screen) or carry on.

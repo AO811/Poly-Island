@@ -701,14 +701,78 @@
         width: 55%;
       }
       .settings select {
-        padding: 6px;
+        padding: 6px 30px 6px 10px;
         border-radius: 8px;
         border: 0;
-        background: rgba(255, 255, 255, 0.15);
+        font: inherit;
+        color: #fff;
+        color-scheme: dark;
+        cursor: pointer;
+        appearance: none;
+        -webkit-appearance: none;
+        /* Glass fill plus our own chevron, so the closed box matches the buttons. */
+        background:
+          url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+            no-repeat right 10px center,
+          rgba(255, 255, 255, 0.15);
+        transition: background-color 0.15s;
+      }
+      .settings select:hover {
+        background-color: rgba(255, 255, 255, 0.22);
+      }
+      /* Browsers that can't restyle the open list still get dark options instead of white. */
+      .settings select option {
+        background: #0f2a40;
         color: #fff;
       }
-      .settings select option {
-        color: #000;
+
+      /* Browsers with customizable selects: the open list becomes a glass panel too. */
+      @supports (appearance: base-select) {
+        .settings select,
+        .settings select::picker(select) {
+          appearance: base-select;
+        }
+        .settings select::picker-icon {
+          display: none; /* the chevron above is used instead */
+        }
+        .settings select::picker(select) {
+          margin-top: 6px;
+          padding: 6px;
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          border-radius: 12px;
+          background: rgba(10, 28, 45, 0.92);
+          backdrop-filter: blur(12px);
+          box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+          color: #fff;
+        }
+        .settings select option {
+          padding: 8px 10px;
+          border-radius: 8px;
+          background: transparent;
+          cursor: pointer;
+          transition: background-color 0.12s;
+        }
+        .settings select option::checkmark {
+          display: none;
+        }
+        .settings select option:hover,
+        .settings select option:focus-visible {
+          background: rgba(255, 255, 255, 0.15);
+          outline: none;
+        }
+        .settings select option:checked {
+          background: rgba(255, 255, 255, 0.22);
+          font-weight: 600;
+        }
+        .settings select option:checked::after {
+          content: '';
+          margin-left: auto;
+          width: 7px;
+          height: 7px;
+          border-radius: 50%;
+          background: #ffcf4a;
+          align-self: center;
+        }
       }
       .settings input[type='checkbox'] {
         width: 18px;
