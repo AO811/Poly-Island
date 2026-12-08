@@ -1,87 +1,332 @@
 ﻿import * as THREE from 'three';
 import { makeLantern } from './lantern.js';
 
-// A small low-poly sailboat. Local forward is -Z, stern is +Z.
-function buildBoatMesh() {
-  const boat = new THREE.Group();
+// Hull stations from bow to stern: [z, half-beam at the deck edge, deck-edge height, keel height].
+// Local forward is -Z, stern is +Z; the waterline sits near y = 0.
+const STATIONS = [
+  [-2.9, 0.0, 1.0, 0.4],
+  [-2.55, 0.3, 0.92, 0.0],
+  [-2.0, 0.62, 0.82, -0.28],
+  [-1.2, 0.88, 0.72, -0.42],
+  [-0.2, 1.0, 0.66, -0.46],
+  [0.8, 1.0, 0.64, -0.44],
+  [1.6, 0.92, 0.66, -0.36],
+  [2.25, 0.8, 0.72, -0.18],
+];
 
-  // Hull: top-down outline extruded upward, then the bottom is pinched in.
-  const outline = new THREE.Shape();
-  outline.moveTo(-0.9, -2.2);
-  outline.lineTo(0.9, -2.2);
-  outline.lineTo(1.0, 0.6);
-  outline.lineTo(0.6, 1.9);
-  outline.lineTo(0, 2.8);
-  outline.lineTo(-0.6, 1.9);
-  outline.lineTo(-1.0, 0.6);
-  outline.closePath();
-
-  const hullGeo = new THREE.ExtrudeGeometry(outline, { depth: 1.1, bevelEnabled: false });
-  hullGeo.rotateX(-Math.PI / 2); // extrusion depth becomes height, outline +Y becomes -Z (bow)
-  const p = hullGeo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    if (p.getY(i) < 0.01) {
-      p.setX(i, p.getX(i) * 0.45);
-      p.setZ(i, p.getZ(i) * 0.85);
+// Linear lookup along the hull: k = 1 half-beam, 2 deck-edge height, 3 keel.
+function stationAt(z, k) {
+  const S = STATIONS;
+  if (z <= S[0][0]) return S[0][k];
+  for (let i = 1; i < S.length; i++) {
+    if (z <= S[i][0]) {
+      const f = (z - S[i - 1][0]) / (S[i][0] - S[i - 1][0]);
+      return S[i - 1][k] + (S[i][k] - S[i - 1][k]) * f;
     }
   }
-  hullGeo.computeVertexNormals();
+  return S[S.length - 1][k];
+}
 
-  const deckMat = new THREE.MeshStandardMaterial({ color: 0xc89b6a, flatShading: true });
-  const hullMat = new THREE.MeshStandardMaterial({ color: 0xb8342f, flatShading: true });
-  const hull = new THREE.Mesh(hullGeo, [deckMat, hullMat]); // group 0 = caps, 1 = sides
-  hull.position.y = -0.45;
-  boat.add(hull);
+// One side of a hull cross-section, keel to deck edge: [x, y] pairs (x for starboard).
+// Rows 0-2 are bottom paint, 2-3 the boot stripe at the waterline, 3-4 the topsides.
+function section([, hb, sheer, keel]) {
+  const d = sheer - keel;
+  const yW = Math.min(Math.max(0.06, keel + 0.3 * d), sheer - 0.25 * d);
+  return [
+    [0, keel],
+    [0.55 * hb, keel + 0.12 * d],
+    [0.88 * hb, yW],
+    [0.93 * hb, yW + 0.07],
+    [hb, sheer],
+  ];
+}
 
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, flatShading: true });
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 5, 5), woodMat);
-  mast.position.set(0, 3.1, -0.4);
-  boat.add(mast);
+// Lofted hull: a smooth, flared shape with a rising bow, in three paint bands.
+function buildHullGeometry() {
+  const bands = [[], [], []]; // bottom, stripe, topsides
+  const BAND_OF_ROW = [0, 0, 1, 2];
+  const va = new THREE.Vector3(),
+    vb = new THREE.Vector3(),
+    vc = new THREE.Vector3(),
+    n = new THREE.Vector3();
+  // Push a triangle, flipped if needed so it faces `out`.
+  function tri(list, a, b, c, out) {
+    va.fromArray(a);
+    vb.fromArray(b).sub(va);
+    vc.fromArray(c).sub(va);
+    n.crossVectors(vb, vc);
+    if (n.dot(out) < 0) [b, c] = [c, b];
+    list.push(...a, ...b, ...c);
+  }
+  const out = new THREE.Vector3();
+  const sections = STATIONS.map(section);
+  for (let i = 0; i < STATIONS.length - 1; i++) {
+    const z0 = STATIONS[i][0],
+      z1 = STATIONS[i + 1][0];
+    for (const s of [1, -1]) {
+      for (let r = 0; r < 4; r++) {
+        const a = [s * sections[i][r][0], sections[i][r][1], z0];
+        const b = [s * sections[i][r + 1][0], sections[i][r + 1][1], z0];
+        const c = [s * sections[i + 1][r + 1][0], sections[i + 1][r + 1][1], z1];
+        const d = [s * sections[i + 1][r][0], sections[i + 1][r][1], z1];
+        // Outward = away from a point inside the hull. It is kept back from the bow and stern,
+        // so faces up the raised stem point forwards, not inwards (which would cull them).
+        const cx = (a[0] + b[0] + c[0] + d[0]) / 4,
+          cy = (a[1] + b[1] + c[1] + d[1]) / 4,
+          cz = (a[2] + b[2] + c[2] + d[2]) / 4;
+        const iz = THREE.MathUtils.clamp(cz, -1.8, 1.4);
+        out.set(cx, cy - (stationAt(iz, 2) + stationAt(iz, 3)) / 2, cz - iz);
+        const list = bands[BAND_OF_ROW[r]];
+        tri(list, a, b, c, out);
+        tri(list, a, c, d, out);
+      }
+    }
+  }
+  // Flat transom across the stern.
+  const last = STATIONS[STATIONS.length - 1];
+  const sec = sections[sections.length - 1];
+  const zT = last[0];
+  const ring = [...sec.map(([x, y]) => [x, y, zT]), ...sec.slice(1).map(([x, y]) => [-x, y, zT])];
+  const centre = [0, (last[2] + last[3]) / 2, zT];
+  out.set(0, 0, 1);
+  // Order the ring around the transom by angle so the fan is clean.
+  ring.sort((p, q) => Math.atan2(p[1] - centre[1], p[0]) - Math.atan2(q[1] - centre[1], q[0]));
+  for (let i = 0; i < ring.length; i++) tri(bands[2], centre, ring[i], ring[(i + 1) % ring.length], out);
 
-  // Sail + boom swing together around the mast.
+  const geo = new THREE.BufferGeometry();
+  const all = [];
+  let start = 0;
+  bands.forEach((list, m) => {
+    all.push(...list);
+    geo.addGroup(start, list.length / 3, m);
+    start += list.length / 3;
+  });
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(all, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Teak-coloured planks running fore and aft. Made once.
+let plankTexture = null;
+function makePlankTexture() {
+  if (plankTexture) return plankTexture;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const tones = ['#c99a64', '#bf8f5a', '#d1a46e', '#c4945f'];
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle = tones[i];
+    g.fillRect(i * 32, 0, 32, 128);
+    g.fillStyle = '#5a3d22';
+    g.fillRect(i * 32, 0, 2, 128); // caulking seam
+    g.fillRect(i * 32, ((i * 47) % 128) | 0, 32, 2); // plank end
+  }
+  plankTexture = new THREE.CanvasTexture(c);
+  plankTexture.colorSpace = THREE.SRGBColorSpace;
+  plankTexture.wrapS = plankTexture.wrapT = THREE.RepeatWrapping;
+  return plankTexture;
+}
+
+// A sail as a triangle mesh between tack, head and clew, bellied out along +X.
+// camber(a, b) gives the bulge, where a runs up the luff and b along the foot.
+function makeSail(tack, head, clew, steps, camber, material) {
+  const T = new THREE.Vector3(...tack),
+    H = new THREE.Vector3(...head).sub(T),
+    C = new THREE.Vector3(...clew).sub(T);
+  const idx = [];
+  const pos = [];
+  const id = (i, j) => idx[i][j];
+  for (let i = 0; i <= steps; i++) {
+    idx[i] = [];
+    for (let j = 0; j <= steps - i; j++) {
+      const a = i / steps,
+        b = j / steps;
+      const p = T.clone().addScaledVector(H, a).addScaledVector(C, b);
+      p.x += camber(a, b);
+      idx[i][j] = pos.length / 3;
+      pos.push(p.x, p.y, p.z);
+    }
+  }
+  const index = [];
+  for (let i = 0; i < steps; i++) {
+    for (let j = 0; j < steps - i; j++) {
+      index.push(id(i, j), id(i, j + 1), id(i + 1, j));
+      if (j < steps - i - 1) index.push(id(i + 1, j), id(i, j + 1), id(i + 1, j + 1));
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo, material);
+}
+
+// A thin round bar from a to b.
+function rod(a, b, radius, material, segments = 5) {
+  const A = new THREE.Vector3(...a),
+    B = new THREE.Vector3(...b);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, A.distanceTo(B), segments), material);
+  m.position.copy(A).add(B).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.sub(A).normalize());
+  return m;
+}
+
+function box(w, h, d, material, x, y, z) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  m.position.set(x, y, z);
+  return m;
+}
+
+// A small low-poly sloop. Local forward is -Z, stern is +Z.
+function buildBoatMesh() {
+  const boat = new THREE.Group();
+  const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, flatShading: true, ...extra });
+  const bottomMat = mat(0x2c3a46, { roughness: 0.8 });
+  const stripeMat = mat(0xf4efe2);
+  const topsideMat = mat(0xb8342f, { roughness: 0.55 });
+  const woodMat = mat(0x6b4a2b);
+  const varnishMat = mat(0x9a6a3c, { roughness: 0.45 });
+  const trimMat = mat(0xf1e8d6);
+  const darkMat = mat(0x1d252c);
+  const sailMat = mat(0xf6f1e4, { side: THREE.DoubleSide, roughness: 0.9 });
+  const wireMat = new THREE.MeshStandardMaterial({ color: 0x9aa3a8, metalness: 0.6, roughness: 0.4 });
+
+  // ----- Hull, rub rail, keel and rudder -----
+  boat.add(new THREE.Mesh(buildHullGeometry(), [bottomMat, stripeMat, topsideMat]));
+
+  const railPts = [];
+  for (const s of [1, -1]) {
+    const side = s === 1 ? [...STATIONS].reverse() : STATIONS;
+    for (const [z, hb, sheer] of side) {
+      if (hb === 0 && railPts.length) continue; // the stem is shared by both sides
+      railPts.push(new THREE.Vector3(s * (hb + 0.02), sheer + 0.02, z));
+    }
+  }
+  const rail = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPts, false, 'centripetal'), 48, 0.05, 5),
+    varnishMat
+  );
+  boat.add(rail);
+  const sternW = STATIONS[STATIONS.length - 1][1] * 2;
+  boat.add(box(sternW + 0.06, 0.08, 0.1, varnishMat, 0, 0.75, 2.22)); // transom cap
+
+  boat.add(box(0.08, 0.5, 1.1, bottomMat, 0, -0.62, 0.1)); // keel fin
+  // Rudder hung under the stern, out of sight below the waterline; its post comes up through
+  // the cockpit floor to the tiller.
+  boat.add(box(0.06, 0.5, 0.36, bottomMat, 0, -0.5, 1.85));
+  boat.add(rod([0, 0.2, 1.85], [0, 0.86, 1.85], 0.035, woodMat)); // rudder post
+  boat.add(rod([0, 0.84, 1.85], [0, 0.92, 0.95], 0.03, varnishMat)); // tiller
+
+  // ----- Deck: planked, with an opening for the cockpit -----
+  const deckShape = new THREE.Shape();
+  STATIONS.forEach(([z, hb], i) => (i ? deckShape.lineTo(hb, z) : deckShape.moveTo(hb, z)));
+  for (let i = STATIONS.length - 1; i > 0; i--) deckShape.lineTo(-STATIONS[i][1], STATIONS[i][0]);
+  const pit = { x: 0.62, z0: 0.35, z1: 1.95 };
+  const hole = new THREE.Path();
+  hole.moveTo(-pit.x, pit.z0);
+  hole.lineTo(pit.x, pit.z0);
+  hole.lineTo(pit.x, pit.z1);
+  hole.lineTo(-pit.x, pit.z1);
+  hole.closePath();
+  deckShape.holes.push(hole);
+  const deckGeo = new THREE.ShapeGeometry(deckShape);
+  const dp = deckGeo.attributes.position;
+  const uv = deckGeo.attributes.uv;
+  for (let i = 0; i < dp.count; i++) {
+    const x = dp.getX(i),
+      z = dp.getY(i);
+    dp.setXYZ(i, x, stationAt(z, 2) - 0.01, z);
+    uv.setXY(i, x, z * 0.5);
+  }
+  deckGeo.computeVertexNormals();
+  boat.add(new THREE.Mesh(deckGeo, mat(0xffffff, { map: makePlankTexture(), side: THREE.DoubleSide })));
+
+  // Cockpit: an open well (seen from inside), benches, and a varnished coaming around it.
+  const pitW = pit.x * 2,
+    pitL = pit.z1 - pit.z0,
+    pitZ = (pit.z0 + pit.z1) / 2;
+  boat.add(box(pitW, 0.5, pitL, mat(0x8a6440, { side: THREE.BackSide }), 0, 0.45, pitZ));
+  boat.add(box(0.28, 0.2, pitL - 0.1, woodMat, -pit.x + 0.14, 0.3, pitZ));
+  boat.add(box(0.28, 0.2, pitL - 0.1, woodMat, pit.x - 0.14, 0.3, pitZ));
+  for (const s of [-1, 1]) boat.add(box(0.05, 0.14, pitL + 0.05, varnishMat, s * (pit.x + 0.025), 0.72, pitZ));
+  boat.add(box(pitW + 0.1, 0.14, 0.05, varnishMat, 0, 0.72, pit.z1 + 0.025));
+
+  // Little cabin between mast and cockpit, with portholes and a hatch.
+  boat.add(box(1.0, 0.34, 0.65, trimMat, 0, 0.78, 0.02));
+  boat.add(box(1.08, 0.05, 0.73, varnishMat, 0, 0.97, 0.02));
+  boat.add(box(0.34, 0.24, 0.03, darkMat, 0, 0.76, 0.355));
+  for (const s of [-1, 1]) {
+    for (const z of [-0.14, 0.18]) {
+      const port = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 8), darkMat);
+      port.rotation.z = Math.PI / 2;
+      port.position.set(s * 0.505, 0.8, z);
+      boat.add(port);
+    }
+  }
+
+  // Red and white lifebuoy on the stern.
+  const buoy = new THREE.Group();
+  for (let q = 0; q < 4; q++) {
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.05, 5, 4, Math.PI / 2), q % 2 ? trimMat : topsideMat);
+    arc.rotation.z = (q * Math.PI) / 2 + Math.PI / 4;
+    buoy.add(arc);
+  }
+  buoy.position.set(-0.42, 0.42, 2.28);
+  boat.add(buoy);
+
+  // ----- Mast and standing rigging -----
+  const mastZ = -0.4;
+  boat.add(rod([0, 0.6, mastZ], [0, 5.6, mastZ], 0.075, varnishMat, 6));
+  boat.add(box(0.16, 0.06, 0.16, darkMat, 0, 5.62, mastZ)); // masthead cap
+  const stayTop = [0, 4.75, mastZ];
+  const bowHead = [0, 1.02, -2.85];
+  boat.add(rod(stayTop, bowHead, 0.012, wireMat, 3)); // forestay
+  // Shrouds lead forward of the mast, so the mainsail can swing right out without passing
+  // through them, and land on the deck edge ahead of where the jib reaches.
+  for (const s of [-1, 1]) boat.add(rod([s * 0.05, 4.7, mastZ], [s * 0.84, 0.74, -0.95], 0.012, wireMat, 3));
+
+  // Mainsail + boom swing together around the mast.
   const rig = new THREE.Group();
-  rig.position.set(0, 0, -0.4);
+  rig.position.set(0, 0, mastZ);
   boat.add(rig);
-
-  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 4), woodMat);
-  boom.rotation.x = Math.PI / 2;
-  boom.position.set(0, 1.1, 1.2);
-  rig.add(boom);
-
-  const sailGeo = new THREE.BufferGeometry();
-  // Three triangles around a bulged centre point so the sail looks filled with wind.
-  const head = [0, 5.4, 0.05],
-    tack = [0, 1.2, 0.05],
-    clew = [0, 1.2, 2.3],
-    belly = [0.45, 2.6, 0.8];
-  sailGeo.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute(
-      [...head, ...tack, ...belly, ...tack, ...clew, ...belly, ...clew, ...head, ...belly],
-      3
-    )
+  rig.add(rod([0, 1.1, 0], [0, 1.1, 2.4], 0.05, varnishMat, 5));
+  // Full in the middle, flatter at the boom and towards the head.
+  const main = makeSail(
+    [0, 1.2, 0.08],
+    [0, 5.4, 0.08],
+    [0, 1.2, 2.3],
+    6,
+    (a, b) => 1.6 * b * (1 - a - b) * Math.min(1, 0.35 + a * 4),
+    sailMat
   );
-  sailGeo.computeVertexNormals();
-  const sail = new THREE.Mesh(
-    sailGeo,
-    new THREE.MeshStandardMaterial({ color: 0xf7f3e8, side: THREE.DoubleSide, flatShading: true })
-  );
-  rig.add(sail);
+  rig.add(main);
 
-  // The flag hangs off a pivot at the masthead and streams downwind.
+  // Jib: swings about the forestay, so it gets a pivot aligned with it.
+  const tack = new THREE.Vector3(0, 1.06, -2.78);
+  const stayDir = new THREE.Vector3(...stayTop).sub(tack).normalize();
+  const jibAxis = new THREE.Group();
+  jibAxis.position.copy(tack);
+  jibAxis.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), stayDir);
+  boat.add(jibAxis);
+  const jibSwing = new THREE.Group();
+  jibAxis.add(jibSwing);
+  jibAxis.updateMatrix();
+  const toAxis = jibAxis.matrix.clone().invert();
+  const jibHead = new THREE.Vector3(0, 0, 0).addScaledVector(stayDir, 3.4).add(tack).applyMatrix4(toAxis);
+  const jibClew = new THREE.Vector3(0, 1.35, -1.05).applyMatrix4(toAxis);
+  jibSwing.add(makeSail([0, 0, 0], jibHead.toArray(), jibClew.toArray(), 5, (a, b) => 1.3 * b * (1 - a - b), sailMat));
+
+  // The pennant hangs off a pivot at the masthead and streams downwind.
   const flag = new THREE.Group();
-  flag.position.set(0, 5.45, -0.4);
+  flag.position.set(0, 5.5, mastZ);
   boat.add(flag);
-  const cloth = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.6, 0.35).rotateY(Math.PI / 2).translate(0, 0, 0.32),
-    new THREE.MeshStandardMaterial({ color: 0xf2c230, side: THREE.DoubleSide })
-  );
-  flag.add(cloth);
+  const pennant = new THREE.BufferGeometry();
+  pennant.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.15, 0.06, 0, -0.15, 0.06, 0, 0, 0.8], 3));
+  pennant.computeVertexNormals();
+  flag.add(new THREE.Mesh(pennant, new THREE.MeshStandardMaterial({ color: 0xf2c230, side: THREE.DoubleSide })));
 
-  // Stern lantern on a short pole.
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.4, 4), woodMat);
-  pole.position.set(0.55, 1.2, 1.7);
-  boat.add(pole);
+  // Stern lantern on a short pole at the corner of the transom.
+  boat.add(rod([0.55, 0.7, 2.08], [0.55, 1.85, 2.08], 0.035, woodMat, 5));
 
   boat.traverse((o) => {
     if (o.isMesh) {
@@ -92,10 +337,10 @@ function buildBoatMesh() {
 
   const lantern = makeLantern({ range: 14, power: 8 });
   lantern.group.scale.setScalar(0.8);
-  lantern.group.position.set(0.55, 2.0, 1.7);
+  lantern.group.position.set(0.55, 2.0, 2.08);
   boat.add(lantern.group);
 
-  return { boat, rig, flag, lantern };
+  return { boat, rig, jib: jibSwing, flag, lantern };
 }
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -161,7 +406,7 @@ function makeFoamRingTexture() {
 }
 
 export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius = 280 }) {
-  const { boat, rig, flag, lantern } = buildBoatMesh();
+  const { boat, rig, jib, flag, lantern } = buildBoatMesh();
   scene.add(boat);
 
   const state = {
@@ -312,6 +557,8 @@ export function createBoat({ scene, isBlocked, floorAt, waveHeight, worldRadius 
     const luff = input.forward ? 0 : Math.sin(t * 11) * 0.06; // sail flaps when not trimmed
     rig.rotation.y += (side * out + luff - rig.rotation.y) * (1 - Math.exp(-2.5 * dt));
     rig.scale.x = rig.rotation.y >= 0 ? 1 : -1; // belly of the sail faces downwind
+    jib.rotation.y = rig.rotation.y * 0.85 + luff * 1.5;
+    jib.scale.x = rig.scale.x;
 
     flag.rotation.y = rel + Math.PI + Math.sin(t * 9) * 0.15 * wind.strength;
 
