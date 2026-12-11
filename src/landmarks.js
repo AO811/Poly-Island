@@ -62,12 +62,17 @@ const PREFER = {
   meadow: ['stones', 'hut', 'shipwreck', 'tower'],
 };
 
-// Choose up to two sites on a shaped island. avoid(x, z, r): true if a site of radius r there
-// would crowd the jetty or the lighthouse. rand: the world's seeded generator.
-export function placeSites(isl, { avoid, rand }) {
+// Choose up to `max` sites on a shaped island (two on a style 3 island; one on each island of
+// an archipelago). avoid(x, z, r): true if a site of radius r there would crowd the jetty or
+// the lighthouse. rand: the world's seeded generator. exclude: kinds already used elsewhere.
+// lenient: accept steeper, less even ground (for a small, rugged island that has nothing else).
+export function placeSites(isl, { avoid, rand, max = 2, exclude = [], lenient = false }) {
+  const slopeK = lenient ? 0.6 : 1,
+    evenK = lenient ? 1.6 : 1;
   const sites = [];
   for (const kind of PREFER[isl.shape?.type] ?? PREFER.forest) {
-    if (sites.length === 2) break;
+    if (sites.length === max) break;
+    if (exclude.includes(kind)) continue;
     const k = SITE_KINDS[kind];
     for (let tries = 0; tries < 500; tries++) {
       const a = rand() * Math.PI * 2;
@@ -75,7 +80,7 @@ export function placeSites(isl, { avoid, rand }) {
       const x = isl.x + Math.cos(a) * r,
         z = isl.z + Math.sin(a) * r;
       const h = heightAt(x, z);
-      if (!k.fits(h, slopeAt(x, z)) || avoid(x, z, k.flat + 2)) continue;
+      if (!k.fits(h, slopeAt(x, z) * slopeK) || avoid(x, z, k.flat + 2)) continue;
       if (sites.some((s) => Math.hypot(s.x - x, s.z - z) < 30)) continue;
       // Even ground all round, and dry (the shipwreck may sit at the water's edge).
       let even = true;
@@ -83,10 +88,11 @@ export function placeSites(isl, { avoid, rand }) {
         const b = (j / 8) * Math.PI * 2;
         const hr = heightAt(x + Math.cos(b) * k.flat, z + Math.sin(b) * k.flat);
         // A wreck can lie on a sloping beach, half in the water.
-        even = kind === 'shipwreck' ? Math.abs(hr - h) < 2.2 : Math.abs(hr - h) < 1.3 && hr > 0.8;
+        even = kind === 'shipwreck' ? Math.abs(hr - h) < 2.2 * evenK : Math.abs(hr - h) < 1.3 * evenK && hr > 0.8;
       }
       if (!even) continue;
-      sites.push({ kind, name: k.name, label: k.label, for: k.for, x, z, rot: rand() * Math.PI * 2, flat: k.flat });
+      const rot = rand() * Math.PI * 2;
+      sites.push({ kind, name: k.name, label: k.label, for: k.for, x, z, rot, flat: k.flat, island: isl.name });
       break;
     }
   }

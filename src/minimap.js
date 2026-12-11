@@ -3,7 +3,8 @@ import { searchArea } from './treasure.js';
 
 // A north-up map. Small: a window centred on you. Large (click it or press M): the whole world,
 // with island names. Shows the jetty, lighthouse, fishing spots, the boat and you, treasure
-// once it's found, and the search area of any treasure you've asked a hint for.
+// once it's found, and the search area of any treasure you've asked a hint for. In an
+// archipelago, islands you haven't charted yet show only as a dashed outline and a "?".
 
 const WORLD_HALF = 240; // world units from the centre to the edge of the painted map
 const LOCAL_HALF = 100; // how much the small map shows around you
@@ -15,18 +16,20 @@ export function createMinimap(canvas, legend) {
   base.width = base.height = RES;
   let large = false;
 
-  // Paint the terrain once per world.
+  // Paint the terrain once per world, and again whenever an island is charted.
   function paintTerrain() {
     const g = base.getContext('2d');
     const img = g.createImageData(RES, RES);
     const land = new Map(); // the same few colours over and over: convert each once
+    const hidden = getIslands().filter((isl) => isl.charted === false);
+    const unknown = (x, z) => hidden.some((isl) => Math.hypot(x - isl.x, z - isl.z) < (isl.reach ?? isl.r) + 6);
     for (let j = 0; j < RES; j++) {
       for (let i = 0; i < RES; i++) {
         const x = (i / RES - 0.5) * 2 * WORLD_HALF;
         const z = (j / RES - 0.5) * 2 * WORLD_HALF;
         const h = heightAt(x, z);
         let c;
-        if (h < -2.5) c = [26, 92, 150];
+        if (h < -2.5 || unknown(x, z)) c = [26, 92, 150];
         else if (h < -0.8) c = [44, 140, 180];
         else if (h < 0) c = [96, 200, 196];
         else {
@@ -164,8 +167,27 @@ export function createMinimap(canvas, legend) {
     ctx.fill();
     ctx.stroke();
 
+    // What hasn't been charted yet stays off the map (archipelago).
+    const islands = getIslands();
+    const hidden = islands.filter((isl) => isl.charted === false);
+    const offMap = (x, z) => hidden.some((isl) => Math.hypot(x - isl.x, z - isl.z) < (isl.reach ?? isl.r) + 12);
+
+    // Harbour lights (archipelago): a small yellow lamp.
+    for (const light of world.harbour?.lights ?? []) {
+      if (offMap(light.x, light.z)) continue;
+      const [x, y] = toMap(light.x, light.z);
+      ctx.fillStyle = '#ffd24a';
+      ctx.strokeStyle = '#3a2a00';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.6 * k, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
     // Landmarks (style 3 islands): a little picture of each, named on the big map.
     for (const site of world.sites ?? []) {
+      if (offMap(site.x, site.z)) continue;
       const [x, y] = toMap(site.x, site.z);
       siteIcon(site.kind, x, y, 4 * k);
       if (large) {
@@ -182,6 +204,7 @@ export function createMinimap(canvas, legend) {
     ctx.strokeStyle = 'rgba(255,255,255,0.85)';
     ctx.lineWidth = 1.2;
     for (const sp of world.fishing.spots) {
+      if (offMap(sp.x, sp.z)) continue;
       const [x, y] = toMap(sp.x, sp.z);
       ctx.beginPath();
       ctx.arc(x, y, 3 * k, 0, Math.PI * 2);
@@ -244,16 +267,42 @@ export function createMinimap(canvas, legend) {
       ctx.stroke();
     }
 
+    // Uncharted islands: a pale patch of old parchment with a question mark, so you know
+    // there's something out there worth sailing to (sea stacks stay a surprise until you're
+    // near). Solid and filled, unlike the dashed rings of the currents.
+    for (const isl of hidden) {
+      if (isl.islet) continue;
+      const [x, y] = toMap(isl.x, isl.z);
+      const r = (isl.r / (half * 2)) * size;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(232,214,170,0.28)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245,232,200,0.8)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.font = `700 ${Math.round(Math.max(10, Math.min(r * 0.9, 22)))}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillText('?', x, y);
+      ctx.textBaseline = 'alphabetic';
+    }
+
     // Island names on the big map.
     if (large) {
       ctx.font = `600 ${Math.round(Math.min(11 * k, 18))}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
-      for (const isl of getIslands()) {
-        const [x, y] = toMap(isl.x, isl.z + isl.r + 14);
+      for (const isl of islands) {
+        if (isl.islet && isl.charted === false) continue;
+        const label = isl.charted === false ? 'Uncharted' : isl.name;
+        const [x, y] = toMap(isl.x, isl.z + isl.r + (isl.islet ? 8 : 14));
+        if (isl.islet) ctx.font = `500 ${Math.round(Math.min(8 * k, 12))}px system-ui, sans-serif`;
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
-        ctx.fillText(isl.name, x + 1, y + 1);
-        ctx.fillStyle = '#fff';
-        ctx.fillText(isl.name, x, y);
+        ctx.fillText(label, x + 1, y + 1);
+        ctx.fillStyle = isl.charted === false ? 'rgba(255,255,255,0.7)' : '#fff';
+        ctx.fillText(label, x, y);
+        if (isl.islet) ctx.font = `600 ${Math.round(Math.min(11 * k, 18))}px system-ui, sans-serif`;
       }
     }
 

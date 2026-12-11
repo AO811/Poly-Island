@@ -30,7 +30,8 @@ import {
 import { addPhoto } from './photos.js';
 import { TRAIL_STEPS } from './trail.js';
 import { createTips } from './tips.js';
-import { STYLE_LEGACY, STYLE_LATEST, styleFromLink } from './islands.js';
+import { STYLE_LEGACY, STYLE_LATEST, STYLE_ARCHIPELAGO, styleFromLink } from './islands.js';
+import { restoreCharts, saveCharts, islandsToChart } from './charts.js';
 import { createOrientationGate } from './orientation.js';
 import { createKeyboard, emptyInput, isMoving } from './keyboard.js';
 import { createCameraRig } from './cameras.js';
@@ -376,7 +377,9 @@ function generate(seed, { keepPlace = false, style = STYLE_LATEST } = {}) {
     world.trail.restore(hunt.trail);
     world.trail.group.visible = gameMode !== 'fishing-trip';
   }
-  discoveries.setTotal(3 + world.sites.length);
+  restoreCharts(progressKey(seed, style), world.islands);
+  for (const el of document.querySelectorAll('.archipelago-only')) el.hidden = style < STYLE_ARCHIPELAGO;
+  discoveries.setTotal(discoveryList().length);
   hud.minimap.paintTerrain();
   hud.setIsland(seed, world.kind);
 
@@ -478,16 +481,50 @@ function changeGameMode(nextMode) {
   history.replaceState(null, '', url);
 }
 
-function updateDiscoveries() {
-  if (gameMode !== 'explore') return;
-  const actor = playMode === 'walk' ? player.state : boat.state;
-  const landmarks = [
-    ...world.sites.map((s) => ({ id: s.kind, name: s.label, x: s.x, z: s.z, reach: 12 })),
+// Everything Explore mode counts as a discovery: the landmarks, the lighthouse, and each island.
+function discoveryList() {
+  const main = world.islands[0].name;
+  return [
+    ...world.sites.map((s) => ({
+      // Two islands can each have, say, standing stones: tell them apart by island.
+      id: s.island && s.island !== main ? `${s.kind}@${s.island}` : s.kind,
+      name: s.island && s.island !== main ? `${s.label}, ${s.island}` : s.label,
+      x: s.x,
+      z: s.z,
+      reach: 12,
+    })),
     { id: 'lighthouse', name: 'Lighthouse', x: world.lighthouse.x, z: world.lighthouse.z, reach: 12 },
     { id: 'far-isle', name: 'Far Isle', x: world.islands[1].x, z: world.islands[1].z, reach: world.islands[1].r },
     { id: 'cairn', name: 'Far Isle cairn', x: world.cairn.position.x, z: world.cairn.position.z, reach: 8 },
+    ...world.islands
+      .filter((isl) => isl.archipelago)
+      .map((isl) => ({ id: `island:${isl.name}`, name: isl.name, x: isl.x, z: isl.z, reach: isl.r })),
   ];
-  for (const landmark of landmarks) {
+}
+
+// Fill in the map (style 4): islands you sail close to, or pick out through the spyglass.
+let chartTimer = 0;
+let spied = null; // the landmark in the spyglass, by name
+function updateCharts(dt) {
+  if ((chartTimer -= dt) > 0) return;
+  chartTimer = 0.3;
+  const actor = playMode === 'walk' ? player.state : boat.state;
+  const found = islandsToChart(world.islands, actor.x, actor.z, spyglass.up ? spied : null);
+  if (!found.length) return;
+  for (const isl of found) {
+    isl.charted = true;
+    if (isl.islet) continue;
+    audio.play.discovery();
+    hud.toast(`Charted: ${isl.name}. It's on your map now.`, 3, 'discovery');
+  }
+  saveCharts(progressKey(world.seed, world.style), world.islands);
+  hud.minimap.paintTerrain();
+}
+
+function updateDiscoveries() {
+  if (gameMode !== 'explore') return;
+  const actor = playMode === 'walk' ? player.state : boat.state;
+  for (const landmark of discoveryList()) {
     if (Math.hypot(actor.x - landmark.x, actor.z - landmark.z) >= landmark.reach) continue;
     if (!discoveries.discover(landmark.id)) continue;
     const complete = discoveries.found === discoveries.total;
@@ -827,6 +864,7 @@ function updateSpyLabel(dt) {
   const seen =
     findSubject(camera, lensSubjects(), { range: SPYGLASS_RANGE, lens: 0.12, blocked: hidden }) ??
     findSubject(camera, landmarkSubjects(), { range: 400, lens: 0.12 });
+  spied = seen?.name ?? null;
   if (!seen) return spyglass.setLabel('');
   const name = seen.name.charAt(0).toUpperCase() + seen.name.slice(1);
   spyglass.setLabel(`${name} · ${Math.round(seen.distance)} m`);
@@ -962,7 +1000,7 @@ renderer.setAnimationLoop(() => {
           ? world.islands[0]
           : boat.object.position;
   ({ night } = sky.update(timeOfDay, focus, camera.position, weather.overcast, env.flash));
-  water.update(t);
+  water.update(t, env.wind);
 
   world.jetty.setNight(night, t);
   boat.setNight(night, t + 1.7);
@@ -972,6 +1010,7 @@ renderer.setAnimationLoop(() => {
   world.lighthouse.update(t);
   world.ruin?.setNight(night);
   world.ruin?.update(t, camera.position);
+  world.harbour?.setNight(night, t);
   world.currents.update(t);
   world.wildlife.update(dt, t, {
     camera: camera.position,
@@ -990,6 +1029,7 @@ renderer.setAnimationLoop(() => {
   boat.update(dt, t, playing && mode === 'sail' ? input : NO_INPUT, env.wind, current);
   if (playing && mode === 'walk') player.update(dt, input);
   if (playing) updateDiscoveries();
+  if (playing) updateCharts(dt);
   if (playing) coach(dt);
   if (playing) spotWildlife(dt);
 

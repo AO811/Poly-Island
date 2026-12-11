@@ -169,7 +169,7 @@
       #minimap {
         position: fixed;
         right: 16px;
-        top: 176px;
+        bottom: 16px;
         width: 170px;
         height: 170px;
         border-radius: 12px;
@@ -182,6 +182,7 @@
         width: min(80vmin, 640px);
         height: min(80vmin, 640px);
         top: 50%;
+        bottom: auto;
         right: 50%;
         transform: translate(50%, -50%);
         cursor: zoom-out;
@@ -593,6 +594,18 @@
         background: #4fb0ff;
         border-radius: 50%;
       }
+      .map-key.harbour {
+        width: 8px;
+        height: 8px;
+        background: #ffd24a;
+        border: 1.5px solid #3a2a00;
+        border-radius: 50%;
+      }
+      .map-key.uncharted {
+        border: 1.5px solid rgba(245, 232, 200, 0.85);
+        border-radius: 50%;
+        background: rgba(232, 214, 170, 0.35);
+      }
       .map-key.current {
         width: 14px;
         height: 8px;
@@ -973,6 +986,12 @@
           600 14px system-ui,
           sans-serif;
       }
+      /* Leave room for the jump button under the map on a large touch screen. */
+      @media (min-width: 721px) and (min-height: 521px) {
+        body.touch #minimap:not(.large) {
+          bottom: 196px;
+        }
+      }
       body:not(.touch) #jump-btn {
         display: none;
       }
@@ -1186,6 +1205,8 @@
       <span><i class="map-key boat"></i>Boat</span>
       <span><i class="map-key player"></i>You</span>
       <span><i class="map-key current"></i>Current</span>
+      <span class="archipelago-only"><i class="map-key harbour"></i>Harbour light</span>
+      <span class="archipelago-only"><i class="map-key uncharted"></i>Uncharted</span>
     </div>
 
     <aside id="clues" class="glass" aria-label="Treasure clues" hidden>

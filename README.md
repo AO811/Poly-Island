@@ -15,18 +15,18 @@ Sail, explore and hunt for treasure on a low-poly island that's generated fresh 
 - **Sail** a small boat that's pushed by the wind. Your speed depends on your angle to the wind: you're fastest on a beam reach and stall if you point straight into it.
 - **Read the currents.** Dashed lanes on the map mark shifting ocean currents that can help or hinder your route between the islands.
 - **Go ashore** at the jetty, or drop anchor off any beach, and explore on foot in first person.
-- **Race the treasure hunt.** There are 13 treasures to find, and nothing marks them on the map. Open the map (**M**) to read a clue for each one, like _"Far Isle: buried among the trees, about 15 m south-south-west of the cairn"_:
-  - chests buried on Poly Isles and on the Far Isle: walk to the spot, look for a glint in the ground, and press **E** to dig
+- **Race the treasure hunt.** There are 16 to 19 treasures to find, depending on the island, and nothing marks them on the map. Open the map (**M**) to read a clue for each one, like _"Far Isle: buried among the trees, about 15 m south-south-west of the cairn"_:
+  - chests buried on every island: walk to the spot, look for a glint in the ground, and press **E** to dig
   - crates drifting at sea: sail into them
   - one chest buried on a sandbar that's only above water at low tide
 
   Stuck? A hint marks a search area on the map, but adds 30 seconds to your time. The clock starts when you first move. When you've found everything, a result card sums up your run and **Share result** copies it with a link that challenges a friend to beat your time.
 
 - **Play today's island.** Everyone gets the same island each day (by UTC date). You can also roll a random one, or open any island by number.
-- **Every island is different.** Each is a forest, highland, volcanic or meadow isle with its own shape: bays and headlands, a ridge of peaks above sea cliffs, or a cone with a crater. Trees gather in groves with open meadows and flowers between them. Each island also has two landmarks to find, chosen to suit it: a shipwreck on the beach, a ruined tower on high ground, a fisher's hut or a ring of standing stones.
-- **Follow the captain's trail.** A message in a bottle drifts somewhere off the island. Sail up to it and it starts a second hunt, one clue at a time: half of an old map buried near a landmark, the other half on the Far Isle, and finally the captain's chest. The clue to follow is on the map (**M**).
+- **Every island is different.** Each is a forest, highland, volcanic or meadow isle with its own shape: bays and headlands, a ridge of peaks above sea cliffs, or a cone with a crater. Trees gather in groves with open meadows and flowers between them. Each world has landmarks to find, spread across its islands and chosen to suit them: a shipwreck on the beach, a ruined tower on high ground (climb it and light the beacon on top), a fisher's hut or a ring of standing stones.
+- **Follow the captain's trail.** A message in a bottle drifts somewhere off the island. Sail up to it and it starts a second hunt, one clue at a time: half of an old map buried near a landmark on one island, the other half on the Far Isle, and finally the captain's chest on another island. The clue to follow is on the map (**M**).
 - **Meet the wildlife.** Crabs scuttle along the beaches, deer and rabbits graze in the meadows, goats keep to the high rocks and birds take off as you come near. Dolphins sometimes swim alongside the boat, fireflies come out at night, and everything takes shelter in the rain. Each animal you see goes in the wildlife log in your **journal** (**J**): seven to find, with a hint for each one you haven't seen yet. Raise the **spyglass** (**Z**) to bring far things close: it names the animal or landmark in the middle of the lens, and **F** takes a photo for your journal.
-- **Sail to the Far Isle,** a low, palm-covered island a long sail away. Find it on the map (**M**).
+- **Chart the archipelago.** Around the main island lie the Far Isle and three more named islands, one of each type the main island isn't. One is ringed by a reef you can only cross through its channels, and rocky sea stacks stand out at sea as hazards. Islands start as uncharted patches on the map (**M**): sail close to one, or pick it out through the spyglass, and it's drawn in for good. Each has a harbour light that glows at night, so you can find your way between them in the dark.
 - **Fish** at the rippling spots in the shallows, from the boat or the shore. Wait for a bite, then strike before it gets away. Six species, from sardines to the legendary golden grouper, are recorded in your **journal** (**J**).
 - **Climb the lighthouse** for a view across the island. At night its beam sweeps the sea.
 
@@ -34,7 +34,7 @@ Sail, explore and hunt for treasure on a low-poly island that's generated fresh 
 
 Choose a mode from the start screen or pause menu:
 
-- **Explore:** find the lighthouse, the Far Isle and its cairn at your own pace. There is no timer.
+- **Explore:** find the lighthouse, the landmarks, the Far Isle and its cairn, and each island of the archipelago at your own pace. There is no timer.
 - **Treasure Hunt:** the timed hunt, with a personal best saved for each island.
 - **Storm Run:** race for every treasure in a storm.
 - **Fishing Trip:** catch five fish to complete the trip.
@@ -44,7 +44,7 @@ Treasure progress is saved separately for each mode; timed modes also keep separ
 
 **The world keeps changing:**
 
-- **Weather** shifts every couple of minutes between clear, breezy, rain and storms. Storms bring stronger, gusty wind, bigger waves, fog, lightning and thunder.
+- **Weather** shifts every couple of minutes between clear, breezy, rain and storms. Storms bring stronger, gusty wind, bigger waves, fog, lightning and thunder. You can see the wind: gusts roll across the trees, and the waves build from whichever way it blows, with whitecaps when it blows hard. The wind turns round between day and night, dropping away at dusk and dawn as it swings.
 - **Tides** rise and fall over four minutes. They cover and uncover sandbars, and can strand a boat left too close to shore. There's always a way out into deeper water, and if the tide cuts you off you can swim back to the boat.
 - **Day and night:** at night, lanterns light the jetty and the boat, and the moon comes up.
 
@@ -119,17 +119,17 @@ Every push and pull request runs lint, the format check, the unit tests, the bui
 
 ### URL options
 
-| Option           | What it does                                                                                                                                                            |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `?seed=4242`     | Rebuilds island #4242: the same terrain, trees, jetty, lighthouse, treasure and fishing spots. Without it you get today's island                                        |
-| `&v=3`           | Which style of island to build: 1 is the original, 2 adds island types, 3 adds landmarks and the captain's trail. New links include it; a link without it opens style 1 |
-| `?mode=explore`  | Starts in `explore`, `treasure-hunt`, `storm-run`, `fishing-trip` or `daily-challenge` mode. Defaults to `treasure-hunt`                                                |
-| `&beat=252`      | A time to beat, in seconds. Share links add this after you've finished a hunt                                                                                           |
-| `?time=0.9`      | Start at a time of day (0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset)                                                                                        |
-| `?weather=storm` | Start in `clear`, `breezy`, `rain` or `storm` weather                                                                                                                   |
-| `?tide=low`      | Start at `low` or `high` tide (or a number from -1 to 1)                                                                                                                |
-| `?fps`           | Show the frame-rate counter                                                                                                                                             |
-| `?play`          | Skip the start screen                                                                                                                                                   |
+| Option           | What it does                                                                                                                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `?seed=4242`     | Rebuilds island #4242: the same terrain, trees, jetty, lighthouse, treasure and fishing spots. Without it you get today's island                                                                |
+| `&v=4`           | Which style of island to build: 1 is the original, 2 adds island types, 3 adds landmarks and the captain's trail, 4 adds the archipelago. New links include it; a link without it opens style 1 |
+| `?mode=explore`  | Starts in `explore`, `treasure-hunt`, `storm-run`, `fishing-trip` or `daily-challenge` mode. Defaults to `treasure-hunt`                                                                        |
+| `&beat=252`      | A time to beat, in seconds. Share links add this after you've finished a hunt                                                                                                                   |
+| `?time=0.9`      | Start at a time of day (0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset)                                                                                                                |
+| `?weather=storm` | Start in `clear`, `breezy`, `rain` or `storm` weather                                                                                                                                           |
+| `?tide=low`      | Start at `low` or `high` tide (or a number from -1 to 1)                                                                                                                                        |
+| `?fps`           | Show the frame-rate counter                                                                                                                                                                     |
+| `?play`          | Skip the start screen                                                                                                                                                                           |
 
 ## How it works
 

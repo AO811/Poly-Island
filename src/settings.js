@@ -19,7 +19,15 @@ const DAY_LENGTHS = [0, 90, 180, 360, 720];
 // What each preset changes. None of it affects where things are placed on the island,
 // so a shared link gives the same island on a phone and a desktop.
 export const QUALITY = {
-  low: { pixelRatio: 1, shadowMap: 1024, propShadows: false, density: 0.45, rain: 1200, water: 120, antialias: false },
+  low: {
+    pixelRatio: 1,
+    shadowMap: 1024,
+    propShadows: false,
+    density: 0.45,
+    rain: 1200,
+    water: 120,
+    antialias: false,
+  },
   medium: {
     pixelRatio: 1.5,
     shadowMap: 1024,
@@ -29,7 +37,15 @@ export const QUALITY = {
     water: 160,
     antialias: true,
   },
-  high: { pixelRatio: 2, shadowMap: 2048, propShadows: true, density: 1, rain: 3000, water: 200, antialias: true },
+  high: {
+    pixelRatio: 2,
+    shadowMap: 2048,
+    propShadows: true,
+    density: 1,
+    rain: 3000,
+    water: 200,
+    antialias: true,
+  },
 };
 export const QUALITY_ORDER = ['low', 'medium', 'high'];
 

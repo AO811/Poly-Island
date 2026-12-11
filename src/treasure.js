@@ -186,7 +186,8 @@ export function planTreasure(isClear) {
   const add = (kind, x, z) => spots.push({ id: spots.length, kind, x, z });
 
   for (const isl of getIslands()) {
-    const want = CHESTS_PER_ISLAND[isl.name] ?? 2;
+    // The archipelago's islands: one chest on a small one, two on a bigger one; none on a sea stack.
+    const want = isl.islet ? 0 : isl.archipelago ? (isl.r < 31 ? 1 : 2) : (CHESTS_PER_ISLAND[isl.name] ?? 2);
     const spacing = isl.r * 0.25;
     let placed = 0;
     for (let tries = 0; placed < want && tries < 5000; tries++) {

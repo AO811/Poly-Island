@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { rand } from './rng.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightAt, slopeAt } from './world.js';
-import { ISLAND_TYPES, groveAt } from './islands.js';
+import { SHAPE_TYPES, groveAt } from './islands.js';
 
 // Trees and rocks. Each kind is merged into one geometry (with vertex colours)
 // and drawn as a single InstancedMesh, so thousands cost a handful of draw calls.
@@ -150,6 +150,11 @@ export const swayUniforms = {
 
 // Bend each vertex after the instance transform, so the push is in world space
 // (every tree leans the same way) while the height used is the tree's own.
+// Three motions on top of each other:
+//   - gust fronts that roll across the island downwind, so you can watch a gust arrive,
+//   - a slow sway back and forth around the lean, each tree a little out of step,
+//   - a quick flutter of the leaves and fronds, stronger in the gusts.
+// The tip also drops slightly as it bends, so trees arc over rather than shear sideways.
 function addSway(material) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, swayUniforms);
@@ -169,9 +174,22 @@ function addSway(material) {
         #endif
         float bendH = max(transformed.y - 0.6, 0.0);   // trunk base stays put
         float phase = mvPosition.x * 0.21 + mvPosition.z * 0.17; // neighbours out of step
-        float gust = 0.65 + 0.35 * sin(uTime * 1.3 + phase);
-        float flutter = sin(uTime * 4.0 + phase * 3.0 + transformed.y) * 0.25;
-        mvPosition.xz += uWind * bendH * bendH * 0.012 * (gust + flutter * 0.3);
+        float strength = length(uWind);
+        vec2 dir = uWind / max(strength, 1e-3);
+        vec2 across = vec2(-dir.y, dir.x);
+        // Gust fronts: broad bands travelling downwind at a few metres a second.
+        float along = dot(mvPosition.xz, dir);
+        float front = 0.5 + 0.5 * sin(along * 0.07 - uTime * 1.5 + sin(dot(mvPosition.xz, across) * 0.05) * 1.5);
+        float gust = 0.55 + 0.75 * front * front * front;
+        float lean = bendH * bendH * 0.011 * strength * gust;
+        float sway = sin(uTime * 1.6 + phase) * bendH * 0.035 * strength;
+        // Leaves and fronds: high up only, quick and small, partly sideways.
+        float leaf = smoothstep(1.0, 2.4, transformed.y) * strength * (0.4 + gust * 0.6) * 0.035;
+        float t6 = uTime * 6.3 + phase * 4.0 + transformed.x * 3.0;
+        vec2 flutter = dir * sin(t6) * leaf + across * cos(uTime * 5.1 + phase * 2.0 + transformed.z * 3.0) * leaf;
+        vec2 push = dir * (lean + sway) + flutter;
+        mvPosition.xz += push;
+        mvPosition.y -= dot(push, push) * 0.12;
         mvPosition = modelViewMatrix * mvPosition;
         gl_Position = projectionMatrix * mvPosition;`
       );
@@ -411,7 +429,7 @@ const FLOWER_COLORS = [
 // Plants on an island of one of the ISLAND_TYPES: trees gather in groves (see groveAt),
 // flowers fill the meadows between them, and bushes grow at the edges.
 function scatterShaped(isl, { obstacles, avoid, density, shadows }) {
-  const t = ISLAND_TYPES[isl.shape.type];
+  const t = SHAPE_TYPES[isl.shape.type];
   const area = (isl.r / 60) ** 2;
   const lists = {};
   const grove = (x, z) => groveAt(isl, x, z);
