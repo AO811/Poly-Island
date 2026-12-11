@@ -24,6 +24,16 @@ export const WILDLIFE = [
   { kind: 'firefly', name: 'Firefly', hint: 'Glows over the meadows after dark', spot: 20 },
 ];
 const SPOT_RANGE = Object.fromEntries(WILDLIFE.map((w) => [w.kind, w.spot]));
+// Coats vary a little from one animal to the next (multiplied over the model's colours).
+const TINTS = Object.fromEntries(
+  Object.entries({
+    crab: [0xffffff, 0xf0e0d0, 0xffe8c8],
+    deer: [0xffffff, 0xe8dccf, 0xffeedd, 0xd8c8b8],
+    goat: [0xffffff, 0xd8d2ca, 0xb89a80, 0x8a8480],
+    rabbit: [0xffffff, 0xd8ccc0, 0xece4dc, 0x9a8e84],
+    bird: [0xffffff, 0xe0dcd8, 0xc8c4c0],
+  }).map(([k, list]) => [k, list.map((c) => new THREE.Color(c))])
+);
 const BODY_HEIGHT = { crab: 0.15, rabbit: 0.25, bird: 0.15, deer: 1.0, goat: 0.7 }; // where to aim
 
 // ---------- Models: each faces +z, standing on y = 0 ----------
@@ -44,18 +54,51 @@ const group = (...parts) => {
   return bake(g);
 };
 
-// A leg hanging down from its hip at the origin.
-const leg = (w, len, color) => group(box(w, len, w, color, 0, -len / 2, 0));
+// A flat outline (in x, y) extruded to a thin slab, centred on its thickness: fins, ears, flukes.
+const slab = (points, depth, color) => {
+  const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color }));
+};
+// A body of revolution along +z, from a profile of [radius, z] pairs (tail first).
+const lathe = (profile, color, segments = 8) => {
+  const g = new THREE.LatheGeometry(
+    profile.map(([r, z]) => new THREE.Vector2(r, z)),
+    segments
+  ).rotateX(Math.PI / 2);
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color }));
+};
+const flat = (mesh) => {
+  mesh.rotation.x = Math.PI / 2; // an outline drawn in x, y laid flat, y pointing forward
+  return mesh;
+};
+const eyes = (r, x, y, z, color = 0x1a1410) => [-1, 1].map((s) => blob(r, color, s * x, y, z));
+
+// A leg hanging down from its hip at the origin: thigh, shank and hoof.
+const leg = (w, len, color, hoof = 0x2a221c) =>
+  group(
+    box(w * 1.7, len * 0.4, w * 1.9, color, 0, -len * 0.18, 0),
+    box(w, len * 0.9, w, color, 0, -len * 0.5, 0),
+    box(w * 1.15, len * 0.12, w * 1.3, hoof, 0, -len * 0.94, 0.01)
+  );
 
 function crabModel() {
   const red = 0xd8572a;
-  const parts = [blob(0.22, red, 0, 0.13, 0, 1.4, 0.55, 1)];
+  const parts = [blob(0.22, red, 0, 0.13, 0, 1.4, 0.55, 1), blob(0.16, 0xf0a070, 0, 0.09, 0, 1.3, 0.35, 0.9)];
   for (const s of [-1, 1]) {
-    parts.push(box(0.12, 0.08, 0.12, 0xe8693a, s * 0.27, 0.13, 0.2));
-    parts.push(box(0.03, 0.08, 0.03, 0x222222, s * 0.07, 0.24, 0.16));
+    // Claw: arm, then a big pincer with a hinged finger.
+    const arm = box(0.16, 0.05, 0.05, red, s * 0.25, 0.13, 0.16);
+    arm.rotation.y = s * -0.6;
+    parts.push(arm, blob(0.09, 0xe8693a, s * 0.33, 0.15, 0.27, 1, 0.75, 1.3));
+    const finger = box(0.03, 0.03, 0.13, 0xe8693a, s * 0.3, 0.2, 0.36);
+    finger.rotation.x = -0.35;
+    parts.push(finger);
+    // Eyes on stalks.
+    parts.push(box(0.025, 0.1, 0.025, red, s * 0.07, 0.22, 0.15), blob(0.03, 0x1a1410, s * 0.07, 0.28, 0.15));
     for (const z of [-0.12, 0, 0.12]) {
-      const l = box(0.24, 0.03, 0.03, red, s * 0.32, 0.08, z);
-      l.rotation.z = s * -0.5;
+      const l = box(0.26, 0.03, 0.03, red, s * 0.32, 0.08, z);
+      l.rotation.z = s * -0.55;
+      l.rotation.y = s * z * 2;
       parts.push(l);
     }
   }
@@ -64,80 +107,178 @@ function crabModel() {
 
 function deerModel() {
   const coat = 0xa0703f;
-  const neck = box(0.16, 0.5, 0.16, coat, 0, 0.2, 0.08);
+  const dark = 0x7d5430;
+  const pale = 0xeadfcc;
+  const neck = box(0.17, 0.52, 0.19, coat, 0, 0.2, 0.08);
   neck.rotation.x = 0.45;
   const ears = [-1, 1].map((s) => {
-    const e = box(0.05, 0.16, 0.08, 0x8a5e34, s * 0.09, 0.56, 0.18);
-    e.rotation.z = s * -0.5;
+    const e = slab(
+      [
+        [0, 0],
+        [0.05, 0.08],
+        [0, 0.2],
+        [-0.05, 0.08],
+      ],
+      0.025,
+      0x8a5e34
+    );
+    e.position.set(s * 0.1, 0.52, 0.16);
+    e.rotation.set(0, 0, s * -0.9);
     return e;
   });
+  // Antlers: a beam each side with two tines.
+  const antlers = [-1, 1].flatMap((s) => {
+    const beam = box(0.03, 0.32, 0.03, 0xd8c8a8, s * 0.1, 0.7, 0.16);
+    beam.rotation.set(-0.25, 0, s * -0.4);
+    const tine1 = box(0.025, 0.14, 0.025, 0xd8c8a8, s * 0.12, 0.72, 0.24);
+    tine1.rotation.set(0.7, 0, s * -0.2);
+    const tine2 = box(0.025, 0.12, 0.025, 0xd8c8a8, s * 0.2, 0.86, 0.12);
+    tine2.rotation.set(-0.3, 0, s * -0.7);
+    return [beam, tine1, tine2];
+  });
   return {
-    body: group(box(0.42, 0.42, 1.0, coat, 0, 0.95, 0), box(0.12, 0.14, 0.06, 0xf4efe6, 0, 1.08, -0.52)),
+    body: group(
+      blob(0.32, coat, 0, 0.98, 0, 0.72, 0.72, 1.6),
+      blob(0.28, pale, 0, 0.93, 0.02, 0.68, 0.45, 1.4), // pale belly showing underneath
+      blob(0.22, coat, 0, 1.02, 0.34, 0.95, 1.05, 1), // chest and shoulders
+      blob(0.13, pale, 0, 1.02, -0.47, 0.9, 1.05, 0.5), // white rump
+      box(0.09, 0.15, 0.05, coat, 0, 1.12, -0.54) // tail
+    ),
     head: group(
       neck,
-      box(0.2, 0.2, 0.38, coat, 0, 0.45, 0.22),
-      box(0.08, 0.08, 0.06, 0x2a1f18, 0, 0.42, 0.42),
-      ...ears
+      blob(0.13, coat, 0, 0.47, 0.24, 0.85, 0.85, 1.55),
+      blob(0.07, dark, 0, 0.42, 0.42, 0.9, 0.8, 1),
+      box(0.05, 0.04, 0.03, 0x1a1410, 0, 0.43, 0.48),
+      ...eyes(0.03, 0.085, 0.5, 0.29),
+      ...ears,
+      ...antlers
     ),
     headPivot: [0, 1.08, 0.42],
-    leg: leg(0.09, 0.8, 0x7d5430),
+    leg: leg(0.075, 0.82, dark),
     hips: [
-      [-0.14, 0.82, 0.38],
-      [0.14, 0.82, 0.38],
-      [-0.14, 0.82, -0.38],
-      [0.14, 0.82, -0.38],
+      [-0.14, 0.86, 0.36],
+      [0.14, 0.86, 0.36],
+      [-0.14, 0.86, -0.36],
+      [0.14, 0.86, -0.36],
     ],
   };
 }
 
+function goatNeck(coat) {
+  const neck = box(0.16, 0.38, 0.18, coat, 0, 0.14, 0.08);
+  neck.rotation.x = 0.3;
+  return neck;
+}
+
 function goatModel() {
   const coat = 0xe8e2d6;
-  const horns = [-1, 1].map((s) => {
-    const h = box(0.05, 0.2, 0.05, 0x5a4a3a, s * 0.07, 0.5, 0.12);
-    h.rotation.x = -0.6;
-    return h;
+  const horn = 0x5a4a3a;
+  // Horns sweep up and back in two segments.
+  const horns = [-1, 1].flatMap((s) => {
+    const a = box(0.055, 0.18, 0.055, horn, s * 0.07, 0.5, 0.13);
+    a.rotation.set(-0.5, 0, s * -0.25);
+    const b = box(0.045, 0.16, 0.045, horn, s * 0.09, 0.62, 0.02);
+    b.rotation.set(-1.1, 0, s * -0.3);
+    return [a, b];
+  });
+  const ears = [-1, 1].map((s) => {
+    const e = box(0.14, 0.035, 0.06, coat, s * 0.13, 0.4, 0.14);
+    e.rotation.z = s * -0.35;
+    return e;
   });
   return {
-    body: group(box(0.36, 0.38, 0.75, coat, 0, 0.72, 0)),
+    body: group(
+      blob(0.28, coat, 0, 0.74, 0, 0.72, 0.75, 1.45),
+      blob(0.2, coat, 0, 0.78, 0.24, 0.95, 1, 0.9),
+      box(0.07, 0.12, 0.05, coat, 0, 0.9, -0.4) // tail, cocked up
+    ),
     head: group(
-      box(0.14, 0.34, 0.14, coat, 0, 0.14, 0.06),
-      box(0.17, 0.17, 0.3, coat, 0, 0.34, 0.18),
-      box(0.05, 0.12, 0.05, 0xb8b0a2, 0, 0.2, 0.3),
+      goatNeck(coat),
+      blob(0.11, coat, 0, 0.36, 0.2, 0.85, 0.85, 1.5),
+      box(0.08, 0.07, 0.07, 0xd4ccbe, 0, 0.32, 0.34), // muzzle
+      box(0.05, 0.13, 0.05, 0xb8b0a2, 0, 0.25, 0.3), // beard
+      ...eyes(0.025, 0.075, 0.4, 0.25, 0x3a2a10),
+      ...ears,
       ...horns
     ),
     headPivot: [0, 0.82, 0.32],
-    leg: leg(0.08, 0.58, 0x9c9384),
+    leg: leg(0.065, 0.6, 0xcfc8ba, 0x3a3128),
     hips: [
-      [-0.12, 0.6, 0.28],
-      [0.12, 0.6, 0.28],
-      [-0.12, 0.6, -0.28],
-      [0.12, 0.6, -0.28],
+      [-0.12, 0.62, 0.26],
+      [0.12, 0.62, 0.26],
+      [-0.12, 0.62, -0.26],
+      [0.12, 0.62, -0.26],
     ],
   };
 }
 
 function rabbitModel() {
   const fur = 0xb59a7a;
+  const ear = (s) => {
+    const outer = box(0.05, 0.22, 0.07, fur, s * 0.045, 0.47, 0.11);
+    const inner = box(0.02, 0.17, 0.045, 0xe8b4a8, s * 0.045, 0.47, 0.138);
+    outer.rotation.set(-0.35, 0, s * -0.18);
+    inner.rotation.set(-0.35, 0, s * -0.18);
+    return [outer, inner];
+  };
   return {
     body: group(
-      blob(0.17, fur, 0, 0.17, 0, 1, 0.9, 1.3),
-      blob(0.11, fur, 0, 0.3, 0.17),
-      box(0.04, 0.2, 0.06, fur, -0.04, 0.47, 0.13),
-      box(0.04, 0.2, 0.06, fur, 0.04, 0.47, 0.13),
-      blob(0.06, 0xf4efe6, 0, 0.2, -0.22)
+      blob(0.17, fur, 0, 0.17, -0.02, 1, 0.9, 1.25),
+      blob(0.12, fur, 0, 0.12, -0.12, 1.25, 0.9, 1), // haunches
+      blob(0.1, fur, 0, 0.3, 0.16, 1, 0.95, 1.15),
+      blob(0.04, 0xd89890, 0, 0.29, 0.27), // nose
+      ...eyes(0.02, 0.065, 0.33, 0.21),
+      ...ear(-1),
+      ...ear(1),
+      box(0.07, 0.04, 0.16, 0xa08868, -0.07, 0.02, -0.08), // hind feet
+      box(0.07, 0.04, 0.16, 0xa08868, 0.07, 0.02, -0.08),
+      blob(0.065, 0xf4efe6, 0, 0.2, -0.22)
     ),
   };
 }
 
+function tailFan() {
+  const tail = slab(
+    [
+      [-0.05, 0],
+      [0.05, 0],
+      [0.08, -0.17],
+      [-0.08, -0.17],
+    ],
+    0.02,
+    0x5e5a56
+  );
+  tail.rotation.x = Math.PI / 2 - 0.25;
+  tail.position.set(0, 0.16, -0.13);
+  return tail;
+}
+
 function birdModel() {
   const grey = 0x8d8a86;
-  const wing = (s) => group(box(0.3, 0.02, 0.14, 0x6e6a66, s * 0.15, 0, 0));
+  const wing = (s) =>
+    group(
+      flat(
+        slab(
+          [
+            [0, -0.06],
+            [s * 0.3, -0.04],
+            [s * 0.34, 0.02],
+            [0, 0.07],
+          ],
+          0.02,
+          0x6e6a66
+        )
+      ),
+      box(0.1, 0.022, 0.08, 0x3e3a36, s * 0.29, 0, -0.03) // dark wingtips
+    );
   return {
     body: group(
       blob(0.1, grey, 0, 0.14, 0, 1, 0.9, 1.6),
+      blob(0.08, 0xb8b4ae, 0, 0.12, 0.02, 0.9, 0.7, 1.4), // pale breast
       blob(0.07, grey, 0, 0.24, 0.13),
       box(0.03, 0.03, 0.07, 0xe0a030, 0, 0.23, 0.21),
-      box(0.1, 0.02, 0.12, 0x5e5a56, 0, 0.16, -0.18),
+      ...eyes(0.013, 0.05, 0.26, 0.16),
+      tailFan(),
       box(0.02, 0.1, 0.02, 0xd08a40, -0.03, 0.05, 0),
       box(0.02, 0.1, 0.02, 0xd08a40, 0.03, 0.05, 0)
     ),
@@ -149,26 +290,101 @@ function birdModel() {
   };
 }
 
+// A bottlenose dolphin, about 2.4 m: a smooth body with a pale belly, a beak, a curved
+// dorsal fin, flippers and tail flukes. Faces +z, centred on its middle.
 function dolphinModel() {
-  const skin = 0x6f8796;
-  const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.26, 0.1, 1.7, 7),
-    new THREE.MeshBasicMaterial({ color: skin })
+  const back = 0x5d7a8c;
+  const fins = 0x4c6676;
+  const belly = 0xd5dfe4;
+  const profile = [
+    [0.0, -1.24],
+    [0.06, -1.18],
+    [0.11, -0.95],
+    [0.21, -0.55],
+    [0.32, -0.1],
+    [0.36, 0.25],
+    [0.33, 0.58],
+    [0.25, 0.86],
+    [0.13, 1.0],
+    [0.0, 1.04],
+  ];
+  const body = lathe(profile, back, 9);
+  body.scale.set(0.85, 1, 1);
+  const under = lathe(
+    profile.map(([r, z]) => [r * 0.92, z * 0.97]),
+    belly,
+    9
   );
-  body.rotation.x = Math.PI / 2;
-  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.4, 6), new THREE.MeshBasicMaterial({ color: skin }));
-  snout.rotation.x = Math.PI / 2;
-  snout.position.z = 1.0;
-  const fin = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.4, 4), new THREE.MeshBasicMaterial({ color: 0x5c7380 }));
-  fin.scale.z = 0.3;
-  fin.position.set(0, 0.32, 0.05);
-  fin.rotation.x = -0.4;
-  return { body: group(body, snout, fin, box(0.6, 0.04, 0.2, 0x5c7380, 0, 0, -0.9)) };
+  under.scale.set(0.84, 0.8, 1);
+  under.position.y = -0.1;
+  const beak = lathe(
+    [
+      [0.0, 0.0],
+      [0.075, 0.03],
+      [0.06, 0.22],
+      [0.0, 0.26],
+    ],
+    0x6c8898,
+    6
+  );
+  beak.position.set(0, -0.08, 0.98);
+  // Dorsal fin: x runs forward, y up; turned to lie along the body.
+  const dorsal = slab(
+    [
+      [0.28, 0],
+      [-0.2, 0],
+      [-0.4, 0.42],
+      [-0.27, 0.4],
+      [0.04, 0.2],
+    ],
+    0.05,
+    fins
+  );
+  dorsal.rotation.y = -Math.PI / 2;
+  dorsal.position.set(0, 0.28, -0.05);
+  // Flukes: flat, spread sideways behind the tail.
+  const flukes = slab(
+    [
+      [0, 0],
+      [0.42, 0.26],
+      [0.36, 0.36],
+      [0.1, 0.24],
+      [0, 0.17],
+      [-0.1, 0.24],
+      [-0.36, 0.36],
+      [-0.42, 0.26],
+    ],
+    0.035,
+    fins
+  );
+  flukes.rotation.x = -Math.PI / 2;
+  flukes.position.set(0, 0, -1.12);
+  const flippers = [-1, 1].map((s) => {
+    const f = slab(
+      [
+        [0, 0.08],
+        [s * 0.34, -0.1],
+        [s * 0.3, -0.16],
+        [0, -0.06],
+      ],
+      0.03,
+      fins
+    );
+    f.rotation.set(-Math.PI / 2 + 0.2, 0, s * -0.45);
+    f.position.set(s * 0.22, -0.16, 0.42);
+    return f;
+  });
+  return {
+    body: group(body, under, beak, dorsal, flukes, ...flippers, ...eyes(0.035, 0.24, 0.02, 0.72, 0x14181c)),
+  };
 }
+
+// A drop of spray, for dolphins breaking the surface.
+const sprayModel = () => group(blob(0.07, 0xffffff, 0, 0, 0));
 
 // Built once and shared by every island, so changing island never leaks GPU memory.
 let MODELS = null;
-const models = () =>
+const animalModels = () =>
   (MODELS ??= {
     crab: crabModel(),
     deer: deerModel(),
@@ -176,6 +392,7 @@ const models = () =>
     rabbit: rabbitModel(),
     bird: birdModel(),
     dolphin: dolphinModel(),
+    spray: sprayModel(),
   });
 
 const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
@@ -275,6 +492,7 @@ export function createWildlife(seed, { obstacles }) {
         phase: rand() * 10,
         head: 0, // 0 up, 1 down grazing
         scale: 0.85 + rand() * 0.3,
+        tint: TINTS[kind][Math.floor(rand() * TINTS[kind].length)],
         shown: 1, // fades to 0 while sheltering from the rain
         flight: null,
       });
@@ -306,13 +524,14 @@ export function createWildlife(seed, { obstacles }) {
   }
 
   // ---------- Instanced parts ----------
-  const M = models();
+  const M = animalModels();
   const parts = []; // { mesh, kind, pivot, pose(animal, t) -> [rx, rz], members }
   function addPart(kind, geometry, pivot, pose) {
     const members = animals.filter((a) => a.kind === kind);
     if (!members.length) return;
     const mesh = new THREE.InstancedMesh(geometry, material, members.length);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    members.forEach((a, i) => mesh.setColorAt(i, a.tint));
     mesh.castShadow = kind !== 'crab' && kind !== 'bird';
     mesh.frustumCulled = false; // they move: a stale bounding sphere would cull them wrongly
     root.add(mesh);
@@ -337,20 +556,49 @@ export function createWildlife(seed, { obstacles }) {
   });
 
   // ---------- Dolphins ----------
+  // The model is a 2.4 m bottlenose; drawn a little larger so they read well beside the boat.
+  const DOLPHIN_SCALE = 1.2;
   const pod = Array.from({ length: 3 }, (_, i) => ({
     side: i === 1 ? -1 : 1,
-    off: 3 + i * 1.6,
-    ahead: 2 - i * 3,
+    off: 4 + i * 2.4,
+    ahead: 3 - i * 3.8,
     phase: i * 1.3,
     y: -3,
     x: 0,
     z: 0,
+    up: false, // above the surface last frame
   }));
   const dolphinMesh = new THREE.InstancedMesh(M.dolphin.body, material, pod.length);
   dolphinMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   dolphinMesh.frustumCulled = false;
   dolphinMesh.visible = false;
   root.add(dolphinMesh);
+  // Spray thrown up as a dolphin leaves or re-enters the water.
+  const drops = Array.from({ length: 48 }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0 }));
+  const sprayMesh = new THREE.InstancedMesh(M.spray.body, material, drops.length);
+  sprayMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  sprayMesh.frustumCulled = false;
+  sprayMesh.visible = false;
+  root.add(sprayMesh);
+  let nextDrop = 0;
+  function splash(x, y, z, vx, vz, n) {
+    for (let k = 0; k < n; k++) {
+      const d = drops[nextDrop];
+      nextDrop = (nextDrop + 1) % drops.length;
+      const a = rand() * Math.PI * 2;
+      const out = 0.6 + rand() * 1.4;
+      Object.assign(d, {
+        x: x + Math.cos(a) * 0.25,
+        y,
+        z: z + Math.sin(a) * 0.25,
+        vx: vx * 0.4 + Math.cos(a) * out,
+        vy: 1.8 + rand() * 2.6,
+        vz: vz * 0.4 + Math.sin(a) * out,
+        life: 1,
+        size: 0.6 + rand() * 0.9,
+      });
+    }
+  }
   let podTimer = 25 + rand() * 30; // until they can next appear
   let podActive = 0; // seconds left with the boat
   let podSeen = false;
@@ -561,23 +809,49 @@ export function createWildlife(seed, { obstacles }) {
     const fx = -Math.sin(boat.heading),
       fz = -Math.cos(boat.heading);
     const yaw = Math.atan2(fx, fz);
+    const run = Math.max(3, Math.abs(boat.speed));
     pod.forEach((d, i) => {
       // Keep station off the bow, leaping in turn; once done, they dive and stay down.
       const tx = boat.x + fx * d.ahead + fz * d.side * d.off;
       const tz = boat.z + fz * d.ahead - fx * d.side * d.off;
       d.x += (tx - d.x) * Math.min(1, dt * 1.5);
       d.z += (tz - d.z) * Math.min(1, dt * 1.5);
-      d.phase += dt * 2.4;
+      d.phase += dt * 1.9;
       const surface = waveHeight(d.x, d.z, t);
-      const leap = Math.sin(d.phase);
-      d.y = away ? Math.max(d.y - dt * 2, -4) : surface - 0.7 + 1.3 * leap;
+      // Mostly just under the surface, then a clean arc clear of the water.
+      const s = Math.sin(d.phase);
+      const leap = s > 0 ? s : s * 0.5;
+      d.y = away ? Math.max(d.y - dt * 2, -4) : surface - 0.55 + 1.75 * leap;
       if (d.y > surface - 1.5) anyUp = true;
-      e.set(-Math.cos(d.phase) * 0.6, yaw, 0);
-      base.compose(pos.set(d.x, d.y, d.z), q.setFromEuler(e), scl.set(1, 1, 1));
+      // Nose follows the arc: up on the way out, down on the way back in.
+      const climb = (s > 0 ? 1 : 0.5) * 1.75 * 1.9 * Math.cos(d.phase);
+      const pitch = -Math.atan2(climb, run);
+      const up = d.y > surface;
+      if (up !== d.up && !away) splash(d.x, surface, d.z, fx * run, fz * run, up ? 7 : 10);
+      d.up = up;
+      e.set(pitch, yaw, Math.sin(d.phase * 0.5 + i) * 0.12);
+      base.compose(pos.set(d.x, d.y, d.z), q.setFromEuler(e), scl.setScalar(DOLPHIN_SCALE));
       dolphinMesh.setMatrixAt(i, base);
     });
     dolphinMesh.instanceMatrix.needsUpdate = true;
     dolphinMesh.visible = anyUp;
+
+    let anySpray = false;
+    drops.forEach((d, i) => {
+      if (d.life <= 0) return sprayMesh.setMatrixAt(i, hidden);
+      anySpray = true;
+      d.vy -= 9.8 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      d.z += d.vz * dt;
+      d.life -= dt * 1.1;
+      if (d.vy < 0 && d.y < waveHeight(d.x, d.z, t)) d.life = 0;
+      const sz = d.size * Math.max(0, d.life);
+      base.compose(pos.set(d.x, d.y, d.z), q.identity(), scl.set(sz, sz, sz));
+      sprayMesh.setMatrixAt(i, d.life > 0 ? base : hidden);
+    });
+    sprayMesh.instanceMatrix.needsUpdate = true;
+    sprayMesh.visible = anySpray;
   }
 
   const glow = new THREE.Color(0xd8ff6a);

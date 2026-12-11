@@ -1000,7 +1000,7 @@ renderer.setAnimationLoop(() => {
           ? world.islands[0]
           : boat.object.position;
   ({ night } = sky.update(timeOfDay, focus, camera.position, weather.overcast, env.flash));
-  water.update(t);
+  water.update(t, env.wind);
 
   world.jetty.setNight(night, t);
   boat.setNight(night, t + 1.7);

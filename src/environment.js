@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { sea } from './water.js';
+import { sea, stirSea } from './water.js';
 import { swayUniforms } from './props.js';
 
 // Everything the sky and sea are doing: wind, weather, tides, clouds, birds, rain and lightning.
@@ -31,6 +31,15 @@ export function createEnvironment(scene, { rainCount = 3000, onThunder = () => {
   let target = 'clear';
   let nextChange = 60 + Math.random() * 60;
   let forced = false;
+  // The wind turns right round between day and night, like a sea breeze giving way to a
+  // land breeze: it dies away at dusk, swings round, and fills in again from the other side
+  // (and back at dawn). flip runs 0 (day wind) to 1 (night wind).
+  let flip = 0;
+  let snapFlip = true; // a fresh island starts with the right wind for the hour, not mid-turn
+  // Each change of weather also brings a shift (a "veer"), eased in over half a minute or so.
+  let veer = 0;
+  let veerGoal = 0;
+  const VEER_MAX = 1.1;
   let lastT = 0;
   const tide = { level: 0, rising: true, phase: Math.random() * Math.PI * 2 };
 
@@ -131,6 +140,9 @@ export function createEnvironment(scene, { rainCount = 3000, onThunder = () => {
       if (nextChange <= 0) {
         target = pickNext();
         nextChange = 70 + Math.random() * 90;
+        const shift = (0.45 + Math.random() * (WEATHER[target].storm ? 0.9 : 0.6)) * (Math.random() < 0.5 ? -1 : 1);
+        // Turn back the other way if this would take the wind too far round.
+        veerGoal = Math.abs(veerGoal + shift) > VEER_MAX ? veerGoal - shift : veerGoal + shift;
       }
     }
     const goal = WEATHER[target];
@@ -139,10 +151,17 @@ export function createEnvironment(scene, { rainCount = 3000, onThunder = () => {
       now[key] += (goal[key] - now[key]) * k;
     }
 
-    // Wind: a slow swing in direction, strength scaled by the weather, gusty in a storm.
-    wind.angle = wind.base + windSwing(t);
+    // Wind: day or night wind, plus the shift each weather change brings and a slow swing;
+    // strength scaled by the weather, gusty in a storm, and slack while it turns.
+    const flipGoal = night > 0.5 ? 1 : 0;
+    flip = snapFlip ? flipGoal : flip + Math.sign(flipGoal - flip) * Math.min(Math.abs(flipGoal - flip), dt / 25);
+    snapFlip = false;
+    const turn = flip * flip * (3 - 2 * flip);
+    veer += (veerGoal - veer) * (1 - Math.exp(-dt / 20));
+    wind.angle = wind.base + Math.PI * turn + veer + windSwing(t);
     const gust = now.storm * 0.25 * Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 2.3 + 1));
-    wind.strength = (0.75 + 0.25 * Math.sin(t * 0.021 + 1)) * now.wind + gust;
+    const slack = 1 - 0.65 * Math.sin(Math.PI * turn);
+    wind.strength = ((0.75 + 0.25 * Math.sin(t * 0.021 + 1)) * now.wind + gust) * slack;
     swayUniforms.uTime.value = t;
     swayUniforms.uWind.value.set(-Math.sin(wind.angle), -Math.cos(wind.angle)).multiplyScalar(wind.strength);
 
@@ -153,6 +172,7 @@ export function createEnvironment(scene, { rainCount = 3000, onThunder = () => {
     tide.rising = Math.cos(phase) > 0;
     sea.level = tide.level;
     sea.amp = now.waves;
+    stirSea(dt, wind.angle, wind.strength);
 
     scene.fog.near = now.fogNear;
     scene.fog.far = now.fogFar;
@@ -255,6 +275,8 @@ export function createEnvironment(scene, { rainCount = 3000, onThunder = () => {
     // Point the wind somewhere (the angle it blows towards) for a fresh island.
     aimWind(angle, t) {
       wind.base = angle - windSwing(t);
+      veer = veerGoal = 0;
+      snapFlip = true;
     },
     // Lock the weather (e.g. from ?weather=storm), arriving instantly.
     force(name) {

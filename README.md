@@ -44,7 +44,7 @@ Treasure progress is saved separately for each mode; timed modes also keep separ
 
 **The world keeps changing:**
 
-- **Weather** shifts every couple of minutes between clear, breezy, rain and storms. Storms bring stronger, gusty wind, bigger waves, fog, lightning and thunder.
+- **Weather** shifts every couple of minutes between clear, breezy, rain and storms. Storms bring stronger, gusty wind, bigger waves, fog, lightning and thunder. You can see the wind: gusts roll across the trees, and the waves build from whichever way it blows, with whitecaps when it blows hard. The wind turns round between day and night, dropping away at dusk and dawn as it swings.
 - **Tides** rise and fall over four minutes. They cover and uncover sandbars, and can strand a boat left too close to shore. There's always a way out into deeper water, and if the tide cuts you off you can swim back to the boat.
 - **Day and night:** at night, lanterns light the jetty and the boat, and the moon comes up.
 
