@@ -1,10 +1,21 @@
 import * as THREE from 'three';
 import { ImprovedNoise } from 'three/examples/jsm/math/ImprovedNoise.js';
 import { rand, setSeed } from './rng.js';
-import { STYLE_LEGACY, STYLE_LATEST, planShape, shapedHeight, shapedColor, ISLAND_TYPES } from './islands.js';
+import {
+  STYLE_LEGACY,
+  STYLE_LATEST,
+  STYLE_ARCHIPELAGO,
+  planShape,
+  shapedHeight,
+  shapedColor,
+  ISLAND_TYPES,
+  ISLAND_NAMES,
+} from './islands.js';
 
 // The shape of the world: a main island at the centre, a smaller far isle out to sea,
-// and sandbars that only show at low tide. heightAt() is what everything else samples.
+// and sandbars that only show at low tide. From style 4, an archipelago around them: three
+// more named islands (one inside a reef), sea stacks and more sandbars.
+// heightAt() is what everything else samples.
 
 export const ISLAND_RADIUS = 60; // the main island
 export const SEA_FLOOR = -3.5; // terrain height away from all land
@@ -50,6 +61,28 @@ function islandHeight(isl, x, z) {
   return (n * 0.5 + 0.5) * isl.peak * falloff + falloff * isl.base + SEA_FLOOR;
 }
 
+// A reef: a ring of rock just awash around an island, broken by a couple of channels the
+// boat can slip through. Its crest stays above the reach of the highest tide's keel.
+function reefHeight(isl, x, z) {
+  const { r, w, gaps, off } = isl.reef;
+  const dx = x - isl.x,
+    dz = z - isl.z;
+  const across = Math.abs(Math.hypot(dx, dz) - r);
+  if (across >= w) return SEA_FLOOR;
+  const a = Math.atan2(dz, dx);
+  let open = Infinity; // metres along the ring to the nearest channel
+  for (const g of gaps) open = Math.min(open, Math.abs(Math.atan2(Math.sin(a - g), Math.cos(a - g))) * r);
+  const channel = smoothstep(REEF_CHANNEL, REEF_CHANNEL + 4, open);
+  if (channel <= 0) return SEA_FLOOR;
+  const crest = Math.max(0.1, 0.4 + 0.6 * noise.noise(Math.cos(a) * 4 + off, Math.sin(a) * 4 - off, 0.7));
+  return SEA_FLOOR + (crest - SEA_FLOOR) * smoothstep(0, 0.6, 1 - across / w) * channel;
+}
+
+// True on the reef's rock (for its colour).
+function onReef(x, z) {
+  return islands.some((i) => i.reef && Math.abs(Math.hypot(x - i.x, z - i.z) - i.reef.r) < i.reef.w * 0.8);
+}
+
 // A long, low ridge of sand: an ellipse with a flat-ish top just below mean sea level.
 function sandbarHeight(b, x, z) {
   const dx = x - b.x,
@@ -63,7 +96,10 @@ function sandbarHeight(b, x, z) {
 
 export function heightAt(x, z) {
   let h = SEA_FLOOR;
-  for (const isl of islands) h = Math.max(h, islandHeight(isl, x, z));
+  for (const isl of islands) {
+    h = Math.max(h, islandHeight(isl, x, z));
+    if (isl.reef) h = Math.max(h, reefHeight(isl, x, z));
+  }
   for (const b of sandbars) h = Math.max(h, sandbarHeight(b, x, z));
   return h;
 }
@@ -130,6 +166,88 @@ export function useSeed(seed, worldStyle = STYLE_LATEST) {
     if (sandbars.some((s) => Math.hypot(s.x - x, s.z - z) < 30)) continue;
     sandbars.push(bar);
   }
+
+  // Everything above is drawn the same in every style, so style 4 only adds after it.
+  if (style >= STYLE_ARCHIPELAGO) addArchipelago();
+}
+
+const REEF_CHANNEL = 6; // half-width (m) of a gap in the reef
+// Nothing else within this of the centre: the jetty and lighthouse search out to 95 m.
+const CLEAR_OF_MAIN = 102;
+const range = (a, b) => a + rand() * (b - a);
+
+// Somewhere for a new island of radius `reach` (terrain tile `size` across): in open sea,
+// inside the sailing area and the big map, with a channel of at least `gap` metres to every
+// other island, and its tile clear of theirs (overlapping seabeds would flicker).
+function findIslandSpot(reach, size, minD, maxD, gap) {
+  for (let tries = 0; tries < 300; tries++) {
+    const a = rand() * Math.PI * 2;
+    const d = range(Math.max(minD, CLEAR_OF_MAIN + reach), maxD - reach);
+    const x = Math.cos(a) * d,
+      z = Math.sin(a) * d;
+    const clear = (i) =>
+      Math.hypot(i.x - x, i.z - z) > (i.reach ?? i.r) + reach + gap &&
+      Math.max(Math.abs(i.x - x), Math.abs(i.z - z)) > (i.size + size) / 2;
+    if (islands.every(clear)) return { x, z };
+  }
+  return null;
+}
+
+// Style 4: three islands, one of each type the main island isn't, so each looks different;
+// a reef around one of them; a few sea stacks; and a sandbar off each island without a reef.
+function addArchipelago() {
+  islands[1].charted = false; // everything but the main island starts off the map (charts.js)
+  const types = Object.keys(ISLAND_TYPES).filter((k) => k !== islands[0].shape.type);
+  for (let i = types.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [types[i], types[j]] = [types[j], types[i]];
+  }
+  const reefOn = Math.floor(rand() * types.length);
+  types.forEach((type, k) => {
+    const r = range(26, 36);
+    const reefed = k === reefOn;
+    const reach = r + (reefed ? 12 : 5);
+    const size = 2 * (reach + 10);
+    const spot = findIslandSpot(reach, size, 0, 236, 40);
+    const names = ISLAND_NAMES[type];
+    const name = names[Math.floor(rand() * names.length)];
+    const shape = planShape(rand, r, type);
+    if (!spot) return;
+    const relief = (r / ISLAND_RADIUS) ** 0.6;
+    const isl = { name, x: spot.x, z: spot.z, r, reach, size, shape, relief, archipelago: true, charted: false };
+    if (reefed) {
+      // One channel faces the main island, the other is somewhere round the back.
+      const home = Math.atan2(-spot.z, -spot.x);
+      isl.reef = { r: r + 9, w: 2.6, gaps: [home, home + Math.PI + range(-1, 1)], off: rand() * 100 };
+    }
+    islands.push(isl);
+  });
+
+  // Sea stacks: hazards to steer round, and somewhere for the gulls.
+  for (let k = 0; k < 3; k++) {
+    const r = range(6, 9.5);
+    const size = 2 * (r + 9);
+    const spot = findIslandSpot(r, size, 112, 228, 22);
+    const shape = planShape(rand, r, 'islet');
+    if (!spot) continue;
+    islands.push({ name: 'Sea stack', islet: true, x: spot.x, z: spot.z, r, reach: r, size, shape, charted: false });
+  }
+
+  // A sandbar off each island without a reef, uncovered at low tide.
+  for (const isl of islands.filter((i) => i.archipelago && !i.reef)) {
+    for (let tries = 0; tries < 24; tries++) {
+      const ang = rand() * Math.PI * 2;
+      const d = isl.r + range(3, 6); // stays on the island's terrain tile
+      const x = isl.x + Math.cos(ang) * d,
+        z = isl.z + Math.sin(ang) * d;
+      const along = ang + Math.PI / 2 + (rand() - 0.5) * 0.5;
+      const halfLen = range(5, 7),
+        halfWidth = range(1.8, 2.6);
+      if (heightAt(x, z) > -2.2 || sandbars.some((s) => Math.hypot(s.x - x, s.z - z) < 30)) continue;
+      sandbars.push({ x, z, cos: Math.cos(along), sin: Math.sin(along), halfLen, halfWidth, peak: -0.15 });
+      break;
+    }
+  }
 }
 
 export const COLORS = {
@@ -139,10 +257,13 @@ export const COLORS = {
   forest: new THREE.Color(0x4f8f3a),
   rock: new THREE.Color(0x8b8378),
   snow: new THREE.Color(0xf6f8fb),
+  reef: new THREE.Color(0xc4917c), // coral under the shallows
+  reefTop: new THREE.Color(0x8d7d6e), // weathered rock showing above the water
 };
 
 // The colour of the ground at (x, z), height h. steep: a slope too steep for plants.
 export function groundColor(x, z, h, steep = false) {
+  if (h >= -0.8 && onReef(x, z)) return h > 0.2 ? COLORS.reefTop : COLORS.reef;
   if (h >= -0.8) {
     const isl = islands.find((i) => i.shape && Math.hypot(x - i.x, z - i.z) < i.r);
     if (isl) return shapedColor(isl, x, z, h, steep);

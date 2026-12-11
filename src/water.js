@@ -29,7 +29,9 @@ const NOISE_GLSL = /* glsl */ `
 `;
 
 // Each island has its own height texture; the shader checks which one covers a point.
-const MAX_MAPS = 2;
+// Enough for the archipelago: main island, Far Isle, three more and three sea stacks.
+const MAX_MAPS = 8;
+const MAP_INDEXES = [...Array(MAX_MAPS).keys()];
 
 export function createWater(scene, { segments = 200 } = {}) {
   const uniforms = {
@@ -38,9 +40,8 @@ export function createWater(scene, { segments = 200 } = {}) {
     uAmp: { value: 1 },
     uSeabed: { value: SEABED_Y },
     uShallow: { value: new THREE.Color(0x4fd8d0) },
-    uMap0: { value: null },
-    uMap1: { value: null },
-    uMapRect: { value: [new THREE.Vector4(0, 0, 1, 0), new THREE.Vector4(0, 0, 1, 0)] }, // centre x, z, size, enabled
+    ...Object.fromEntries(MAP_INDEXES.map((i) => [`uMap${i}`, { value: null }])),
+    uMapRect: { value: MAP_INDEXES.map(() => new THREE.Vector4(0, 0, 1, 0)) }, // centre x, z, size, enabled
     // Set every frame by the sky: what the water reflects.
     uSkyColor: { value: new THREE.Color(0x8fd3ff) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -81,8 +82,7 @@ export function createWater(scene, { segments = 200 } = {}) {
         '#include <common>',
         `#include <common>
         uniform float uTime;
-        uniform sampler2D uMap0;
-        uniform sampler2D uMap1;
+        ${MAP_INDEXES.map((i) => `uniform sampler2D uMap${i};`).join('\n')}
         uniform vec4 uMapRect[${MAX_MAPS}];
         uniform float uSeabed;
         uniform vec3 uShallow;
@@ -94,10 +94,11 @@ export function createWater(scene, { segments = 200 } = {}) {
         bool inRect(vec2 uv) { return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0))); }
         float terrainH(vec2 xz) {
           float h = uSeabed;
-          vec2 uv0 = (xz - uMapRect[0].xy) / uMapRect[0].z + 0.5;
-          if (uMapRect[0].w > 0.5 && inRect(uv0)) h = max(h, texture2D(uMap0, uv0).r);
-          vec2 uv1 = (xz - uMapRect[1].xy) / uMapRect[1].z + 0.5;
-          if (uMapRect[1].w > 0.5 && inRect(uv1)) h = max(h, texture2D(uMap1, uv1).r);
+          vec2 uv;
+          ${MAP_INDEXES.map(
+            (i) => `uv = (xz - uMapRect[${i}].xy) / uMapRect[${i}].z + 0.5;
+          if (uMapRect[${i}].w > 0.5 && inRect(uv)) h = max(h, texture2D(uMap${i}, uv).r);`
+          ).join('\n')}
           return h;
         }`
       )

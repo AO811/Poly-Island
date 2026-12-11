@@ -63,10 +63,13 @@ export function planTrail({ rand, isClear, taken, sites, main, far }) {
 }
 
 // The clue for each step, from the same landmark directions as the treasure clues.
-export function trailClues(plan, clueContext) {
+// mainName (archipelagos): name the island when a landmark is on any other, since the trail
+// hops between islands there.
+export function trailClues(plan, clueContext, { mainName = null } = {}) {
   return plan.map((spot, i) => {
     const { landmark, distance, direction } = writeClue(spot, clueContext);
-    const where = `about ${distance} m ${direction} of ${landmark.name}`;
+    const elsewhere = mainName && spot.kind === 'land' && landmark.island && landmark.island !== mainName;
+    const where = `about ${distance} m ${direction} of ${landmark.name}${elsewhere ? ` on ${landmark.island}` : ''}`;
     return [
       `A message in a bottle is drifting ${where}. Sail up to it to fish it out.`,
       `Inside the bottle, a torn map: "Half of my map lies buried ${where}."`,

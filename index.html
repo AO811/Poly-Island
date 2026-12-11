@@ -593,6 +593,18 @@
         background: #4fb0ff;
         border-radius: 50%;
       }
+      .map-key.harbour {
+        width: 8px;
+        height: 8px;
+        background: #ffd24a;
+        border: 1.5px solid #3a2a00;
+        border-radius: 50%;
+      }
+      .map-key.uncharted {
+        border: 1.5px solid rgba(245, 232, 200, 0.85);
+        border-radius: 50%;
+        background: rgba(232, 214, 170, 0.35);
+      }
       .map-key.current {
         width: 14px;
         height: 8px;
@@ -1186,6 +1198,8 @@
       <span><i class="map-key boat"></i>Boat</span>
       <span><i class="map-key player"></i>You</span>
       <span><i class="map-key current"></i>Current</span>
+      <span class="archipelago-only"><i class="map-key harbour"></i>Harbour light</span>
+      <span class="archipelago-only"><i class="map-key uncharted"></i>Uncharted</span>
     </div>
 
     <aside id="clues" class="glass" aria-label="Treasure clues" hidden>

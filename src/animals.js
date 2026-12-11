@@ -292,6 +292,18 @@ export function createWildlife(seed, { obstacles }) {
     spawn('crab', far, 6);
     spawn('bird', far, 4, 4);
   }
+  // The archipelago (style 4): crabs and birds everywhere, goats on the rugged islands,
+  // rabbits on the gentle ones, and gulls on the sea stacks.
+  for (const isl of islands.slice(2)) {
+    if (isl.islet) {
+      spawn('bird', isl, 3, 3);
+      continue;
+    }
+    spawn('crab', isl, 4);
+    spawn('bird', isl, 4, 4);
+    if (isl.shape.type === 'highland' || isl.shape.type === 'volcanic') spawn('goat', isl, 2, 2);
+    else spawn('rabbit', isl, 3);
+  }
 
   // ---------- Instanced parts ----------
   const M = models();

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { rand } from './rng.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { heightAt, slopeAt } from './world.js';
-import { ISLAND_TYPES, groveAt } from './islands.js';
+import { SHAPE_TYPES, groveAt } from './islands.js';
 
 // Trees and rocks. Each kind is merged into one geometry (with vertex colours)
 // and drawn as a single InstancedMesh, so thousands cost a handful of draw calls.
@@ -411,7 +411,7 @@ const FLOWER_COLORS = [
 // Plants on an island of one of the ISLAND_TYPES: trees gather in groves (see groveAt),
 // flowers fill the meadows between them, and bushes grow at the edges.
 function scatterShaped(isl, { obstacles, avoid, density, shadows }) {
-  const t = ISLAND_TYPES[isl.shape.type];
+  const t = SHAPE_TYPES[isl.shape.type];
   const area = (isl.r / 60) ** 2;
   const lists = {};
   const grove = (x, z) => groveAt(isl, x, z);

@@ -7,9 +7,13 @@ import { ImprovedNoise } from 'three/examples/jsm/math/ImprovedNoise.js';
 //   2: one of the ISLAND_TYPES, with its own shape, colours and plants, open groves and
 //      meadows.
 //   3: the same, plus landmarks (a shipwreck, a ruined tower...) and the captain's trail.
+//   4: an archipelago: the same main island and Far Isle, plus three named islands of the
+//      other types (one ringed by a reef), sea stacks, more sandbars and harbour lights,
+//      with the landmarks spread across the islands.
 export const STYLE_LEGACY = 1;
 export const STYLE_LANDMARKS = 3;
-export const STYLE_LATEST = 3;
+export const STYLE_ARCHIPELAGO = 4;
+export const STYLE_LATEST = 4;
 
 // The style a link asks for: v=N if it's one we know; a seed without v= is from before
 // island types (legacy); no seed at all is a fresh island in the latest style.
@@ -112,28 +116,65 @@ export const ISLAND_TYPES = {
   },
 };
 
+// Every shape there is: the island types, plus small rocky sea stacks (style 4), which are
+// never picked at random for a main island.
+export const SHAPE_TYPES = {
+  ...ISLAND_TYPES,
+  islet: {
+    label: 'Sea stack',
+    peaks: [1, 2],
+    peakHeight: [6, 10],
+    peakRadius: [0.45, 0.65],
+    peakSpread: 0.2,
+    squash: [0.6, 1],
+    base: 4,
+    rough: 3,
+    shore: 0.55, // a flat-ish top that drops steeply into the sea
+    bayChance: 0,
+    treeline: -10, // bare rock above a ring of shingle
+    snowline: Infinity,
+    rockTop: 30,
+    groves: 0,
+    palette: { sand: 0xcabd9f, grass: 0x7f786f, forest: 0x7f786f, rock: 0x7a736a, snow: 0x7a736a },
+    rockTint: 0.9,
+    plants: { rock: 500, bush: 200 },
+  },
+};
+
+// Names for the archipelago's islands, by type. Each island draws one.
+export const ISLAND_NAMES = {
+  forest: ['Pinewood Isle', 'Fernhollow', 'Greenhaven'],
+  highland: ['Gull Rock', 'Crag Isle', 'Highcliff'],
+  volcanic: ['Ember Isle', 'Ashcone', 'Cinder Isle'],
+  meadow: ['Clover Isle', 'Bramble Key', 'Sunny Key'],
+};
+
 // THREE.Color versions of each palette, made once.
 const PALETTES = Object.fromEntries(
-  Object.entries(ISLAND_TYPES).map(([k, t]) => [
+  Object.entries(SHAPE_TYPES).map(([k, t]) => [
     k,
     Object.fromEntries(Object.entries(t.palette).map(([name, hex]) => [name, new THREE.Color(hex)])),
   ])
 );
 
 // Pick a type and lay out its shape. rand: the seeded generator. r: the island's radius,
-// which the land never goes beyond.
-export function planShape(rand, r) {
-  const total = Object.values(ISLAND_TYPES).reduce((s, t) => s + t.weight, 0);
-  let pick = rand() * total;
-  const type = Object.keys(ISLAND_TYPES).find((k) => (pick -= ISLAND_TYPES[k].weight) < 0) ?? 'forest';
-  const t = ISLAND_TYPES[type];
+// which the land never goes beyond. type: a SHAPE_TYPES key to use instead of picking one
+// (the archipelago's islands); main islands always pick, with the same draws as ever.
+export function planShape(rand, r, type = null) {
+  if (!type) {
+    const total = Object.values(ISLAND_TYPES).reduce((s, t) => s + t.weight, 0);
+    let pick = rand() * total;
+    type = Object.keys(ISLAND_TYPES).find((k) => (pick -= ISLAND_TYPES[k].weight) < 0) ?? 'forest';
+  }
+  const t = SHAPE_TYPES[type];
   const range = ([a, b]) => a + rand() * (b - a);
 
   const shape = {
     type,
     rot: rand() * Math.PI * 2,
     squash: range(t.squash),
-    warp: range([5, 9]), // how far the coastline wanders in and out (bays and headlands)
+    // How far the coastline wanders in and out (bays and headlands); less on a small islet.
+    warp: range([5, 9]) * Math.min(1, r / 30),
     warpOff: rand() * 1000,
     groveOff: rand() * 1000,
     peaks: [],
@@ -167,7 +208,7 @@ export function planShape(rand, r) {
 // Height above the sea floor of a shaped island at (x, z): 0 outside it.
 export function shapedHeight(isl, x, z) {
   const s = isl.shape;
-  const t = ISLAND_TYPES[s.type];
+  const t = SHAPE_TYPES[s.type];
   const lx = x - isl.x,
     lz = z - isl.z;
   const dist = Math.hypot(lx, lz);
@@ -222,20 +263,21 @@ export function shapedHeight(isl, x, z) {
     amp *= 0.5;
     freq *= 2;
   }
-  return fall * (t.base + hills + (n * 0.5 + 0.5) * t.rough);
+  // relief: smaller archipelago islands are lower, so they keep gentle beaches and slopes.
+  return fall * (t.base + hills + (n * 0.5 + 0.5) * t.rough) * (isl.relief ?? 1);
 }
 
 // 0 in open meadow, 1 deep in a grove: where the trees gather.
 export function groveAt(isl, x, z) {
   const o = isl.shape.groveOff;
   const n = noise.noise(x * 0.03 + o, z * 0.03 - o, 7.1) + 0.5 * noise.noise(x * 0.07 - o, z * 0.07 + o, 3.3);
-  const cut = (0.5 - ISLAND_TYPES[isl.shape.type].groves) * 0.8;
+  const cut = (0.5 - SHAPE_TYPES[isl.shape.type].groves) * 0.8;
   return smooth(cut - 0.1, cut + 0.1, n);
 }
 
 // The ground's colour on a shaped island. steep: too steep for plants (bare rock).
 export function shapedColor(isl, x, z, h, steep = false) {
-  const t = ISLAND_TYPES[isl.shape.type];
+  const t = SHAPE_TYPES[isl.shape.type];
   const p = PALETTES[isl.shape.type];
   if (h < 1.2) return p.sand;
   if (h > t.snowline) return p.snow;
